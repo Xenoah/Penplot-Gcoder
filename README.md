@@ -2,13 +2,13 @@
 
 SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
-## v0.12.1：文字を一本線で書く
+## v0.13.0：フォントの元曲線から滑らかな一本線
 
-新しい文字は **一本線で書く / Write single lines** が標準です。**Text… → 本文とフォント → Preview paths → Add text → Generate G-code** の順に進めます。既存の外枠文字も **Edit text… → 一本線で書く → Preview paths → Apply text** で変更できます。[操作ガイド](docs/TEXT-WRITING.ja.md) / [変更内容](docs/releases/v0.12.1.md)
+OTF／TTF のベクトル輪郭から中心経路を計算し、文字の階段状のガタつきを改善しました。機械彫刻・一定線幅の書体に適しています。**Text… → Font file… → 一本線で書く → Preview paths → Add text → 1. Generate G-code → 2. Preview → 3. Export** の順で使います。[Windows x64 ZIP](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.13.0/Penplot-Gcoder-v0.13.0-Windows-x64.zip) / [文字の操作ガイド](docs/TEXT-WRITING.ja.md) / [変更内容](docs/releases/v0.13.0.md)
 
-![v0.12.1の実画面：日本語と英数字の一本線プレビュー](docs/screenshots/studio-v0.12.1-text.png)
+実画面は公開前の実アプリ検証で更新します。旧版の画像は `docs/screenshots` に残しています。
 
-![v0.12.1の実画面：一本線の文字から生成したG-code](docs/screenshots/studio-v0.12.1-text-gcode.png)
+[例の書体：f.k 機械彫刻](https://font.kim/) は別途取得してください。フォント本体は同梱しません。書体からの中心軸推定であり、筆順や実機彫刻精度の保証ではありません。既存の外枠・保存済み文字はそのまま開けます。新方式への更新は **Edit text… → Preview paths → Apply text** です。
 
 ## v0.12.0：ペン幅で省略・生成してから確認と保存
 
@@ -104,7 +104,7 @@ Windows 出力は `target/release/penplot-studio.exe` と `penplot.exe`。Linux 
 
 **Text…** を開き、本文、Family（書体ファミリ）、Face（コレクション内のフェイス）、Em size（mm）を選び、描き方は標準の **一本線で書く / Write single lines** のまま、**Preview paths → Add text** で独立した文字レイヤーを追加する。本文は日本語・英数混在を含む横書きの複数行に対応する。Anchor X/Y は紙面上の位置。Em size は字面の実測高さではなくフォントの em サイズで、ジョブの拡縮は追加済みの文字にも作用する。
 
-追加後はレイヤー選択後の **Edit text…**、または文字上／レイヤー行の右クリックから再編集できる。変更はプレビュー後の **Apply text** まで確定されず、キャンセル・生成エラーは元の形状を保持する。削除と Undo/Redo は文字レイヤー単位。**外枠を描く / Draw outlines** は文字の穴も閉輪郭として描画する。**一本線で書く / Write single lines** は同じフォントの字形から推定する一本線で、輪郭・塗りつぶしを重ねない。O のような形では通常ひとつのループになる。細い部分やセリフに短い枝が出ることがあるのでプレビューで確認する。フォントに筆順データが加わるわけではない。
+追加後はレイヤー選択後の **Edit text…**、または文字上／レイヤー行の右クリックから再編集できる。変更はプレビュー後の **Apply text** まで確定されず、キャンセル・生成エラーは元の形状を保持する。削除と Undo/Redo は文字レイヤー単位。**外枠を描く / Draw outlines** は文字の穴も閉輪郭として描画する。**一本線で書く / Write single lines** は同じフォントのベクトル輪郭から推定する滑らかな中心軸で、輪郭・塗りつぶしを重ねない。O のような形では通常ひとつのループになる。細い部分やセリフに短い枝が出ることがあるのでプレビューで確認する。フォントに筆順データが加わるわけではない。
 
 - Windows のマシン全体とユーザー別にインストールされたフォントをオフラインで列挙する。**Font file…** から手元の TTF / OTF / TTC / OTC も指定できる。ファイルは 64 MiB、コレクションは 256 フェイスまで。非インストールのフォントは再編集時に同じファイルを選び直す場合がある。
 - OpenType のシェーピング、結合文字、対応するリガチャ、双方向のスクリプト処理を行う。必要な文字がない場合はコードポイントを含むエラーを表示する。自動フォールバックで別フォントに変えることはない。

@@ -16,6 +16,7 @@ pub use raster_processing::{RasterMode, RasterProcessing};
 mod import_vector;
 mod machine;
 mod project;
+mod text_centerline;
 mod text_layer;
 pub mod text_outline;
 mod travel_curve;

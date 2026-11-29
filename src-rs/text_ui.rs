@@ -231,8 +231,8 @@ impl TextDialog {
                         if japanese { "外枠を描く" } else { "Draw outlines" }).changed();
                 });
                 ui.small(match (self.trace, japanese) {
-                    (TraceMode::Centerline, true) => "文字の中心をペンでたどります。字形からの推定で、手書きの筆順とは異なる場合があります。",
-                    (TraceMode::Centerline, false) => "Follow the middle of each letter with the pen. Paths are inferred from the font, so stroke order may differ from handwriting.",
+                    (TraceMode::Centerline, true) => "フォントの曲線から滑らかな中心経路を作ります。機械彫刻・等幅線の書体に適しています。筆順は推定です。",
+                    (TraceMode::Centerline, false) => "Smooth center paths from font curves. Best with engraving or uniform-stroke fonts; stroke order is inferred.",
                     (TraceMode::Outline, true) => "文字の外側と内側の輪郭を描きます。一本線で書くには上の方式を切り替えてください。",
                     (TraceMode::Outline, false) => "Trace the outer and inner edges of the letters. Choose Write single lines above for pen writing.",
                 });

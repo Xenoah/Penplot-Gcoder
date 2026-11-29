@@ -575,7 +575,7 @@ fn outline_from_bytes(
     if !em_mm.is_finite() || !(0.1..=500.0).contains(&em_mm) {
         return Err("Text size must be 0.1 to 500 mm.".into());
     }
-    if !tolerance.is_finite() || !(0.001..=1.0).contains(&tolerance) {
+    if !tolerance.is_finite() || tolerance <= 0.0 || tolerance > 1.0 {
         return Err("Text outline tolerance must be 0.001 to 1 mm.".into());
     }
     if text.len() > MAX_TEXT_CHARS * 4 || text.chars().count() > MAX_TEXT_CHARS {
@@ -728,6 +728,7 @@ pub fn outline_text(
     em_mm: f64,
     tolerance_mm: f64,
 ) -> Result<Artwork, String> {
+    validate_tolerance(tolerance_mm)?;
     outline_from_bytes(
         &read_font(&font.path)?,
         font.face_index,
@@ -744,96 +745,22 @@ pub fn outline_text_with_identity(
     em_mm: f64,
     tolerance_mm: f64,
 ) -> Result<(Artwork, FontIdentity), String> {
+    validate_tolerance(tolerance_mm)?;
     let bytes = read_font(&font.path)?;
     let id = identity_from_bytes(&bytes, font)?;
     outline_from_bytes(&bytes, font.face_index, text, em_mm, tolerance_mm).map(|art| (art, id))
 }
 
-/// Trace the visible ink of each shaped outline glyph, including its white
-/// counters. These are inferred plotting paths, not the original pen order.
-fn centerline_text(mut art: Artwork, em_mm: f64) -> Result<Artwork, String> {
-    let step = em_mm / 144.0;
-    let mut paths = Vec::new();
-    let mut dropped = 0;
-    let mut vertices = 0;
-    let mut pixels = 12_000_000usize;
-    let mut scans = 30_000_000usize;
-    for rings in art.strokes.chunk_by(|a, b| a.group == b.group) {
-        let (x0, y0, x1, y1) = rings.iter().flat_map(|r| &r.points).fold(
-            (
-                f64::INFINITY,
-                f64::INFINITY,
-                f64::NEG_INFINITY,
-                f64::NEG_INFINITY,
-            ),
-            |(x0, y0, x1, y1), p| (x0.min(p.x), y0.min(p.y), x1.max(p.x), y1.max(p.y)),
-        );
-        let origin = Point::new(x0 - step, y0 - step);
-        let width = ((x1 - x0) / step).ceil() as usize + 2;
-        let height = ((y1 - y0) / step).ceil() as usize + 2;
-        if width > 2048 || height > 2048 {
-            return Err("A glyph is too large for centerline tracing. Use Outline.".into());
-        }
-        pixels = pixels.checked_sub(width * height).ok_or(
-            "Text is too long for centerline tracing. Split it into shorter text objects.",
-        )?;
-        let edges: Vec<_> = rings
-            .iter()
-            .flat_map(|s| s.points.windows(2).map(|w| (w[0], w[1])))
-            .filter(|(a, b)| a.y != b.y)
-            .collect();
-        scans = scans
-            .checked_sub(edges.len() * height)
-            .ok_or("Text is too detailed for centerline tracing. Split it or use Outline.")?;
-        let mut mask = vec![0u8; width * height];
-        let mut crossings = Vec::with_capacity(edges.len());
-        for (row, cells) in mask.chunks_exact_mut(width).enumerate() {
-            let y = origin.y + (height as f64 - row as f64 - 0.5) * step;
-            crossings.clear();
-            for &(a, b) in &edges {
-                if (a.y <= y && y < b.y) || (b.y <= y && y < a.y) {
-                    let x = a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y);
-                    crossings.push((x, if b.y > a.y { 1 } else { -1 }));
-                }
-            }
-            crossings.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-            let mut cross = crossings.iter().peekable();
-            let mut winding = 0;
-            for (column, pixel) in cells.iter_mut().enumerate() {
-                let x = origin.x + (column as f64 + 0.5) * step;
-                while cross.peek().is_some_and(|(edge_x, _)| *edge_x <= x) {
-                    winding += cross.next().expect("inspected crossing").1;
-                }
-                *pixel = u8::from(winding != 0);
-            }
-        }
-        let mut result =
-            crate::centerline::trace(&mask, width, height, step, origin, "Text centerlines")?;
-        if result.strokes.is_empty() {
-            dropped += 1;
-        }
-        for s in &mut result.strokes {
-            s.group = rings[0].group;
-            vertices += s.points.len();
-        }
-        paths.extend(result.strokes);
-        if paths.len() > MAX_STROKES || vertices > MAX_POINTS {
-            return Err("Text centerlines exceed the geometry limit.".into());
-        }
+/// Infer vector medial paths from the shaped glyph boundaries.
+fn centerline_text(art: Artwork, em_mm: f64) -> Result<Artwork, String> {
+    crate::text_centerline::trace(art, em_mm)
+}
+
+fn validate_tolerance(tolerance: f64) -> Result<(), String> {
+    if !(0.001..=1.0).contains(&tolerance) {
+        return Err("Text outline tolerance must be 0.001 to 1 mm.".into());
     }
-    if paths.is_empty() {
-        return Err(
-            "Text has no drawable centerlines. Use Outline for tiny or isolated marks.".into(),
-        );
-    }
-    if dropped != 0 {
-        art.warnings.push(format!(
-            "{dropped} glyph(s) had no drawable centerline. Use Outline if the marks are required."
-        ));
-    }
-    art.strokes = paths;
-    crate::check_size(&art.strokes)?;
-    Ok(art)
+    Ok(())
 }
 
 /// Shape text and produce only the requested trace style, reading the font once.
@@ -844,7 +771,17 @@ pub fn trace_text_with_identity(
     tolerance_mm: f64,
     trace: crate::TraceMode,
 ) -> Result<(Artwork, FontIdentity), String> {
-    let (art, id) = outline_text_with_identity(font, text, em_mm, tolerance_mm)?;
+    // The medial axis needs finer boundary sampling than outline engraving. This
+    // is a geometric error bound, independent of screen pixels or export DPI.
+    validate_tolerance(tolerance_mm)?;
+    let tolerance = if trace == crate::TraceMode::Centerline {
+        tolerance_mm.min(em_mm / 8192.0)
+    } else {
+        tolerance_mm
+    };
+    let bytes = read_font(&font.path)?;
+    let id = identity_from_bytes(&bytes, font)?;
+    let art = outline_from_bytes(&bytes, font.face_index, text, em_mm, tolerance)?;
     match trace {
         crate::TraceMode::Outline => Ok((art, id)),
         crate::TraceMode::Centerline => centerline_text(art, em_mm).map(|art| (art, id)),
@@ -938,6 +875,27 @@ mod tests {
                 .filter(|s| s.group != 3)
                 .all(|s| s.points.iter().all(|p| p.y > 7.))
         );
+    }
+
+    #[test]
+    fn vector_text_supports_small_em_and_validates_original_tolerance() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("font.ttf");
+        fs::write(&path, TTF).unwrap();
+        let font = list_font_faces(&path).unwrap().remove(0);
+        for size in [0.1, 1., 5., 20., 500.] {
+            let (art, _) =
+                trace_text_with_identity(&font, "O", size, 0.02, crate::TraceMode::Centerline)
+                    .unwrap();
+            assert_eq!(art.strokes.len(), 1);
+            assert!(art.strokes[0].closed);
+        }
+        for tolerance in [f64::NAN, 0., 0.0001, 2.] {
+            assert!(
+                trace_text_with_identity(&font, "O", 10., tolerance, crate::TraceMode::Centerline)
+                    .is_err()
+            );
+        }
     }
 
     #[test]
