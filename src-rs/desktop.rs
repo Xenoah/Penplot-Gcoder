@@ -1336,6 +1336,11 @@ impl Studio {
             ui.colored_label(WARN, preset.notice());
         }
         ui.add_space(4.0);
+        ui.label(if self.japanese {
+            "プリセット名"
+        } else {
+            "Preset name"
+        });
         let profile = &mut self.profile;
         let mut changed = ui
             .add(egui::TextEdit::singleline(&mut profile.name).desired_width(ui.available_width()))

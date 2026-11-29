@@ -98,16 +98,15 @@ impl Studio {
                         ui.small("SVG / DXF / PNG / JPEG");
                         self.import_panel(ui);
                         ui.separator();
-                        self.min_stroke_controls(ui);
-                        ui.separator();
                         for notice in &self.notices { ui.colored_label(WARN, notice); }
                     }
                     Workspace::Preview => {
-                        self.machine_panel(ui);
-                        ui.separator();
-                        self.min_stroke_controls(ui);
-                        ui.separator();
-                        self.route_panel(ui);
+                        section(ui, "GENERATED G-CODE");
+                        ui.label("Review the generated route, then Export.");
+                        ui.small("Change slicing settings in Edit and generate again.");
+                        if ui.button("Edit slicing settings").clicked() {
+                            self.switch_workspace(Workspace::Edit);
+                        }
                     }
                 }
             });
@@ -116,9 +115,22 @@ impl Studio {
             .exact_width(right)
             .resizable(false)
             .show(ctx, |ui| {
+                self.active_profile_summary(ui);
+                ui.separator();
                 egui::ScrollArea::vertical()
-                    .id_salt("layers_scroll")
+                    .id_salt(("settings_layers_scroll", self.workspace))
                     .show(ui, |ui| {
+                        if self.workspace == Workspace::Edit {
+                            section(ui, "SLICE SETTINGS");
+                            egui::CollapsingHeader::new("Paths & fill")
+                                .default_open(true)
+                                .show(ui, |ui| self.route_panel(ui));
+                            egui::CollapsingHeader::new("Image path filter")
+                                .show(ui, |ui| self.min_stroke_controls(ui));
+                            egui::CollapsingHeader::new("Printer & preset settings")
+                                .show(ui, |ui| self.machine_panel(ui));
+                            ui.separator();
+                        }
                         ui.small("Visible layers are included in the output.");
                         self.artwork_panel(ui);
                     });
@@ -145,6 +157,38 @@ impl Studio {
                 }
             }
         });
+    }
+
+    fn active_profile_summary(&self, ui: &mut egui::Ui) {
+        // Derive both labels from the current saved profile, never from a stale
+        // combo-box selection or a filename. Unknown/custom hardware stays explicit.
+        let printer = match self.profile.machine_preset {
+            Some(preset) => preset.name(),
+            None if self.profile.k9_start_gcode.is_some() => "EasyThreed K9",
+            None => "Custom Cartesian",
+        };
+        for (label, value) in [
+            (
+                if self.japanese {
+                    "プリンター"
+                } else {
+                    "Printer"
+                },
+                printer,
+            ),
+            (
+                if self.japanese {
+                    "プリセット"
+                } else {
+                    "Preset"
+                },
+                self.profile.name.as_str(),
+            ),
+        ] {
+            ui.small(label);
+            ui.add(egui::Label::new(RichText::new(value).strong()).truncate())
+                .on_hover_text(value);
+        }
     }
 
     fn preview_workspace(&mut self, ui: &mut egui::Ui) {

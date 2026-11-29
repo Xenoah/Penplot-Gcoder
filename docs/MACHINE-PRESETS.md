@@ -1,6 +1,6 @@
 # 機種プリセットと原点からの Z / Machine presets and absolute Z
 
-Studio の **G-code Preview → MACHINE PROFILE → Load a machine preset…** から選択します。選び直すと実測値は初期値に戻るため、調整後は JSON またはプロジェクトに保存してください。図面とレイヤーを作り直す必要はありません。
+Studio の **Edit → Printer & preset settings → MACHINE PROFILE → Load a machine preset…** から選択します。選び直すと実測値は初期値に戻るため、調整後は JSON またはプロジェクトに保存してください。図面とレイヤーを作り直す必要はありません。
 
 | 機種 | 公称造形範囲 (X × Y × Z) | Penplot-Gcoder |
 | --- | --- | --- |

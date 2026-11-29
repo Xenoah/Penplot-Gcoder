@@ -41,7 +41,7 @@ v0.13.0 はフォントの Bézier 輪郭を直接読み、重なりを整理し
 
 ## 接続した文字をペンを上げずに書く（v0.14.0）
 
-**PATH PLANNING → Continuous text strokes** をオンにして、**Generate G-code → Preview → Export** と進めてください。新規文書ではオン、以前のプロジェクトは従来どおりオフで開きます。同梱の `examples/engraving-text.penplot` はオンです。
+**Edit → Paths & fill → PATH PLANNING → Continuous text strokes** をオンにして、**Generate G-code → Preview → Export** と進めてください。新規文書ではオン、以前のプロジェクトは従来どおりオフで開きます。同梱の `examples/engraving-text.penplot` はオンです。
 
 保存済みの一本線文字を接続グラフに組み直すため、元フォントの再選択や文字の再編集は不要です。交点では次の線へ進み、輪は接点から回ります。T字・十字など、一度ずつでは一筆にできない分岐では既存の線上を戻り、同じ接続成分を1回のペン下げで描きます。戻りの線はインクが濃くなる場合があります。戻りを避けたい場合はオフにしてください。
 
