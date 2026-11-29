@@ -103,9 +103,9 @@ impl CommandPreview {
         result
     }
 
-    fn show(&self, ui: &mut egui::Ui, show_travel: bool) {
+    fn show(&self, ui: &mut egui::Ui, show_travel: bool, height: f32) {
         let width = ui.available_width().max(100.0);
-        let (response, painter) = ui.allocate_painter(Vec2::new(width, 260.0), Sense::hover());
+        let (response, painter) = ui.allocate_painter(Vec2::new(width, height), Sense::hover());
         let scale = ((response.rect.width() - 24.0) / self.bed.x as f32)
             .min((response.rect.height() - 24.0) / self.bed.y as f32);
         let size = Vec2::new(self.bed.x as f32, self.bed.y as f32) * scale;
@@ -222,7 +222,9 @@ impl ExportInspection {
             "{} pen-down segments · {} pen-up segments",
             self.preview.down_count, self.preview.up_count
         ));
-        self.preview.show(ui, self.show_travel);
+        let reserved = if self.show_commands { 230.0 } else { 24.0 };
+        let height = (ui.available_height() - reserved).clamp(220.0, 720.0);
+        self.preview.show(ui, self.show_travel, height);
         if self.preview.stride > 1 {
             ui.small(format!(
                 "Large route: showing 1 in {} segments per pen state. The G-code is complete.",

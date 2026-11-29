@@ -481,7 +481,13 @@ opencv-python>=4.8.0
 
 スライス設定をEdit右ドックへ移動。Paths & fill / Image path filter / Printer & preset settingsを折りたたみ式に配置。右上に保存中プロファイルから機種名とプリセット名（profile.name）を常時表示し、長い名前は省略表示＋ツールチップ。機種不明の汎用設定はCustom Cartesianと表示。保存形式・G-codeエンジンは変更しない。Previewには設定へ戻る導線を置く。
 
+## Rust v0.15.0：状態に応じたUIフロー
+
+上部の主操作はAdd artwork / Continue to Edit / Generate / Review / Exportへ状態に応じて切り替える。Exportと色別出力は生成済みPreviewで提示し、古いコマンドは再生成を促す。取り込み成功後、画像待ち・警告がなくImportにいる場合はEditへ戻す。右ドックはLayers / Slice settingsで切替え、右上の機種・プリセット名から機械設定へ直接移動できる。画像取り込みのAdd image / Cancelをスクロール領域外へ固定。Previewは左ツールと編集タイムラインを省き、確認領域を画面高に合わせて拡大。未確定の取り込み・文字・移動と出力の排他、旧プロジェクト・K9・描画エンジンは維持。
+
 ## 進捗状況
+
+- 2026-11-29: v0.15.0のUIフローを実装。全164テスト・fmt・Clippy・releaseビルド成功。Linux実GUIで画像確定からEdit、生成からPreview、出力メニューを確認。CLIの連続/分離文字・空走を回帰確認。Windows GUIと実機は未検証。
 
 - 2026-11-29: v0.14.1の設定移動と右上表示を実装。全機能161件、最終workspace9件、fmt・Clippy・release build成功。実GUIでK9選択・プリセット名編集・生成・Preview・設定変更後の再生成を確認。真正な実画面2枚を保存。CLI実出力成功。Linux保存ダイアログ完了・Windows GUI・実機は未確認。
 
@@ -567,6 +573,8 @@ opencv-python>=4.8.0
 ---
 
 ## 編集履歴
+
+- 2026-11-29 / v0.15.0: UIのフロー最適化依頼を受け、次の操作の明示、取り込み完了後の編集、設定とレイヤーの切替、大きな生成プレビューを追加。
 
 - 2026-11-29 / v0.14.1: ユーザー指定により、スライス設定をEditへ移動し、右上に現在のプリンター名・プリセット名を常時表示。
 

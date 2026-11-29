@@ -2,6 +2,16 @@
 
 SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
+## v0.15.0：次の操作が分かるUIフロー
+
+上部の主ボタンが **Generate G-code → Export G-code** と進みます。生成済みでEditへ戻ると **Review G-code**、変更後は **Regenerate G-code**。取り込み完了後はEditへ戻り、右側は **Layers / Slice settings** を切り替えて使います。右上の機種・プリセットから設定へ直接移動できます。生成プレビューは確認領域を広げ、画像取り込みのAdd image / Cancelは常時表示にしました。
+
+[Windows x64 ZIP v0.15.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.15.0/Penplot-Gcoder-v0.15.0-Windows-x64.zip) / [操作ガイド](docs/WORKSPACE.ja.md) / [変更内容と検証](docs/releases/v0.15.0.md)
+
+![v0.15.0の実画面：Editのレイヤーと次の操作](docs/screenshots/studio-v0.15.0-edit.png)
+
+![v0.15.0の実画面：大きな生成プレビューとExport](docs/screenshots/studio-v0.15.0-preview.png)
+
 ## v0.14.1：スライス設定はEdit、機種とプリセットは右上
 
 **Edit** の右側に **SLICE SETTINGS** をまとめました。**Paths & fill** で連続文字・経路・ハッチ、**Image path filter** で短い画像経路の除外、**Printer & preset settings** で機械・Z高さ・速度を調整します。右上の **Printer / Preset** は全タブで現在の機種名・保存プロファイル名を表示します。
@@ -88,18 +98,18 @@ OTF／TTF のベクトル輪郭から中心経路を計算し、文字の階段�
 ## まず試す（実機なし）
 
 1. Windows x64 ビルドの `penplot-studio.exe` を起動。ソースからは下記 `cargo run`。同梱の `examples/alignment-card.svg` を画面にドロップする。
-2. 2D の **Move / Scale** では、レイヤーを選んで枠内をドラッグすると移動、角をドラッグすると縦横比を保って拡大・縮小。**Rotate** の丸いハンドルも選択レイヤーだけに作用する。Shift で移動を軸に固定・回転を 15° 刻みにし、Esc で操作を取り消せる。**Edit** の左側で選択レイヤーの幅・高さ・位置を数値で調整できる。**Edit** の右側の **Paths & fill → PATH PLANNING** で輪郭だけ／平行ハッチ／クロスハッチを比較する。実線が描画。ペン上げ移動の破線はタイムラインの Show travel で表示する（初期状態は非表示）。**3D lifts** ではストローク間のリフトを立体表示し、Z は 1〜12 倍に誇張できる（[画面例](docs/studio-lifts.png)）。実機の干渉判定ではない。
+2. 2D の **Move / Scale** では、レイヤーを選んで枠内をドラッグすると移動、角をドラッグすると縦横比を保って拡大・縮小。**Rotate** の丸いハンドルも選択レイヤーだけに作用する。Shift で移動を軸に固定・回転を 15° 刻みにし、Esc で操作を取り消せる。**Edit** の左側で選択レイヤーの幅・高さ・位置を数値で調整できる。**Edit** の右側の **Slice settings → Paths & fill → PATH PLANNING** で輪郭だけ／平行ハッチ／クロスハッチを比較する。実線が描画。ペン上げ移動の破線はタイムラインの Show travel で表示する（初期状態は非表示）。**3D lifts** ではストローク間のリフトを立体表示し、Z は 1〜12 倍に誇張できる（[画面例](docs/studio-lifts.png)）。実機の干渉判定ではない。
 3. 外枠は原寸 40 × 24 mm。**Fit to usable bed** は全表示レイヤーをまとめて拡縮する操作なので、原寸で使うなら押さない。
-4. ファイルを実機で使う段階で、**Edit → Printer & preset settings → MACHINE PROFILE** に接触・退避 Z、送り、実際の可動範囲と取付補正を入力する。先に **Air run** をオンにして **1. Generate G-code → 2. Preview → 3. Export** で全経路ペン上げの空走ファイルを出力する。[K9 の実測・手動 HOME・初回テスト](docs/K9.md) / [P1S・Aries の機種プリセットと絶対 Z](docs/MACHINE-PRESETS.md)
+4. ファイルを実機で使う段階で、**Edit → Slice settings → Printer & preset settings → MACHINE PROFILE** に接触・退避 Z、送り、実際の可動範囲と取付補正を入力する。先に **Air run** をオンにして **Generate G-code → Preview → Export G-code** で全経路ペン上げの空走ファイルを出力する。[K9 の実測・手動 HOME・初回テスト](docs/K9.md) / [P1S・Aries の機種プリセットと絶対 Z](docs/MACHINE-PRESETS.md)
 
 生成後は、G-code の丸め済みコマンドから作った 2D プレビューを **G-code Preview** タブで表示します。編集中のルートとは独立したスナップショットで、通常描画のペン上げ移動は表示を切り替えられます。画面下部の概算時間は通常／空走を併記し、加減速・初期移動・ファームウェアの処理時間を含みません。
 
 ## ワークスペース
 
-- **Edit**: 左にツールボックスとツールオプション、中央にキャンバス、右にスライス設定とレイヤー。Move / Scale は統合のまま、回転・図形・文字・Delete・右クリックを使用できます。
+- **Edit**: 左にツールボックスとツールオプション、中央にキャンバス、右にLayers / Slice settingsの切替。Move / Scale は統合のまま、回転・図形・文字・Delete・右クリックを使用できます。
 - **Import**: ファイルの取り込みと画像の Threshold / Clean line art / Color hatch を調整します。取り込み途中でもタブを往復でき、設定と最後の有効なプレビューを保持します。Add image で確定、Cancel でその画像を取り消します。
-- **G-code Preview**: 中央に出力コマンドのプレビュー、右にレイヤー。機械・経路設定は Edit で変更します。既存のスナップショットは自動で置き換えず、更新後は「以前のコマンド」と表示します。**1. Generate G-code** で現在の結果に更新します。
-- 上部の **1. Generate G-code → 2. Preview → 3. Export** は全タブ共通。生成後に設定を変えると保存を無効にし、無効な機械設定や描画範囲では保存しません。未確定の画像・文字は確定またはキャンセルが必要です。
+- **G-code Preview**: 中央に出力コマンドのプレビュー、右にレイヤー。機械・経路設定は Edit で変更します。既存のスナップショットは自動で置き換えず、更新後は「以前のコマンド」と表示します。**Generate G-code** で現在の結果に更新します。
+- 上部の主ボタンは現在の状態に応じて生成・確認・出力に切り替わります。生成後に設定を変えると保存を無効にし、無効な機械設定や描画範囲では保存しません。未確定の画像・文字は確定またはキャンセルが必要です。
 - タブ変更では編集内容、選択、カメラ位置と倍率、取り込み設定、Undo/Redo、生成済みプレビューを保持します。760 × 560 以上の画面で左右パネルが幅を抑え、各パネル内をスクロールできます。
 
 ### ペン上げ移動の平滑化（v0.7.0）

@@ -619,6 +619,7 @@ impl Studio {
             .cloned();
         self.text_fonts.clone_from(&dialog.local_faces);
         self.switch_workspace(Workspace::Edit);
+        self.inspector_tab = InspectorTab::Layers;
         self.invalidate();
         self.status = match (dialog.trace, self.japanese) {
             (TraceMode::Centerline, true) => {

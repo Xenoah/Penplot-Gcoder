@@ -170,9 +170,12 @@ impl RasterImport {
                 .map(|path| Draft::new(path, defaults.clone()));
         }
         let draft = self.draft.as_mut()?;
-        let mut add = false;
-        let mut cancel = false;
-        egui::ScrollArea::vertical().id_salt("raster_import").show(ui, |ui| {
+        let footer_height = ui.spacing().interact_size.y.max(
+            ui.text_style_height(&egui::TextStyle::Button) + ui.spacing().button_padding.y * 2.0,
+        ) + ui.spacing().item_spacing.y * 3.0
+            + 2.0;
+        let body_height = (ui.available_height() - footer_height).max(80.0);
+        egui::ScrollArea::vertical().id_salt("raster_import").max_height(body_height).show(ui, |ui| {
             ui.heading("Import image");
             ui.label(draft.path.file_name().unwrap_or_default().to_string_lossy());
             let before = draft.options.clone();
@@ -217,13 +220,17 @@ impl RasterImport {
                 ui.small("One editable layer per color. Export colors writes separate pen passes with shared paper coordinates.");
             }
             preview_outlines(ui, &draft.preview_routes);
-            ui.horizontal(|ui| {
-                cancel = ui.button("Cancel").clicked();
-                add = ui
+        });
+        ui.separator();
+        let (add, cancel) = ui
+            .horizontal(|ui| {
+                let add = ui
                     .add_enabled(draft.can_add(), egui::Button::new("Add image"))
                     .clicked();
-            });
-        });
+                let cancel = ui.button("Cancel").clicked();
+                (add, cancel)
+            })
+            .inner;
         if add {
             let mut draft = self.draft.take().expect("add requires image draft");
             ctx.request_repaint();

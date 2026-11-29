@@ -1,18 +1,39 @@
-# Editで設定し、生成・確認・出力する（v0.14.1）
+# 取り込み・編集・生成・確認・出力（v0.15.0）
 
-1. **Edit** で配置・文字・バケツ塗りを編集します。
-2. 右上の **Printer / プリンター** と **Preset / プリセット** を確認します。プリセットは保存プロファイルの名前です。K9・P1S・Ariesは機種情報を表示し、機種情報のない汎用設定は **Custom Cartesian** と表示します。長い名前は省略表示され、マウスを重ねると全文を確認できます。
-3. Edit右側の **SLICE SETTINGS** を調整します。
-   - **Paths & fill**：Continuous text strokes、空走最適化・平滑化、全体のハッチ。
-   - **Image path filter**：Min image stroke。画像由来の短い経路を省く長さです。画像取り込み時のペン幅による細部除外とは別です。
-   - **Printer & preset settings**：機種選択、JSON読み込み・保存、プリセット名、ベッド、補正、Z高さ、速度、K9開始G-code。
-4. **1. Generate G-code** を押すと **G-code Preview** へ移り、生成済みの経路を確認できます。
-5. **3. Export** で、その確認中のコマンドを保存します。設定を変更したい場合は **Edit slicing settings** または **Edit** タブへ戻り、変更後に再生成します。
+## 基本の流れ
 
-右上の名前は現在の設定です。設定変更後に残る古いプレビューは「Snapshot of earlier commands」と表示され、再生成するまでExportできません。
+1. **Import…** または **Add artwork…** でSVG / DXF / PNG / JPEGを読み込みます。文字は **Text…**、手描きはEdit左側のツールから追加できます。
+2. ベクターの取り込み成功後は **Edit** へ戻り、追加したレイヤーを選択します。画像ではImport画面で抽出方法を調整し、下部の **Add image** で確定します。Add image / Cancelは設定をスクロールしても画面内に残ります。画像が複数ある場合は次の画像を処理し、最後にEditへ戻ります。警告がある場合はImportに残り、内容を確認して **Continue to Edit** へ進みます。
+3. **Edit** 左側で配置・描画・バケツ塗りを操作します。右側は **Layers / Slice settings** を切り替えます。設定を開いてもレイヤー一覧が長い設定の下に埋もれません。
+4. **Generate G-code** で生成すると、自動的に **G-code Preview** へ移ります。用紙上の経路を確認し、主ボタンの **Export G-code…** で同じコマンドを保存します。
+5. 色別の別ファイル出力は、生成済みPreviewの **More exports → Export colors…** です。
 
-スライス設定は折りたたみ式で、右側をスクロールできます。機種プリセットの選び直しは実測値を初期値へ戻すため、校正した設定はプロジェクトまたはJSONへ保存してください。保存形式、紙座標、K9の出力動作はv0.14.0と同じです。
+## 次に押す主ボタン
 
-![Editの実画面](screenshots/studio-v0.14.1-edit.png)
+| 状態 | 主ボタン |
+|---|---|
+| 何もない文書 | Add artwork… |
+| 取り込み済み・Import画面 | Continue to Edit |
+| 編集後・生成前 | Generate G-code |
+| 生成済みでEditへ戻った | Review G-code（同じ生成結果へ戻る） |
+| 生成済みPreview | Export G-code… |
+| 生成後に配置・設定・Air runを変更 | Regenerate G-code |
+| 未確定の文字・画像・移動 | 確定操作を案内。生成と出力は待機 |
 
-![生成済みPreviewの実画面](screenshots/studio-v0.14.1-preview.png)
+古いプレビューは保持して「Snapshot of earlier commands」と表示します。Air runの切替も再生成が必要です。**Air run (pen up)** は全経路ペン上げの空走です。描画用ファイルを作るときはオフにして生成します。
+
+## プリンターとスライス設定
+
+右上の **Printer / プリンター** と **Preset / プリセット** は現在の設定を全タブで表示します。プリセット名は保存プロファイルの名前です。機種情報がない汎用設定は **Custom Cartesian**、長い名前は省略表示され、マウスを重ねると全文を確認できます。
+
+右上の **Printer / preset settings…** はEditの機械設定を直接開きます。**Slice settings** の項目は次のとおりです。
+
+- **Paths & fill**：Continuous text strokes、空走最適化・平滑化、全体のハッチ。
+- **Image path filter**：Min image stroke。画像由来の短い経路を省く長さで、取り込み時のペン幅による細部除外とは別です。
+- **Printer & preset settings**：機種選択、JSON読み込み・保存、プリセット名、ベッド、補正、Z高さ、速度、K9開始G-code。
+
+機種プリセットの選び直しは実測値を初期値へ戻します。校正した設定はプロジェクトまたはJSONへ保存してください。ファイル形式、紙座標、K9の出力動作はv0.14.1と同じです。
+
+![Editの実画面](screenshots/studio-v0.15.0-edit.png)
+
+![生成済みPreviewの実画面](screenshots/studio-v0.15.0-preview.png)

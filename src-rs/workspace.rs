@@ -9,6 +9,25 @@ pub(super) enum Workspace {
     Preview,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(super) enum InspectorTab {
+    #[default]
+    Layers,
+    Settings,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WorkflowAction {
+    Import,
+    Edit,
+    FinishImport,
+    Generate,
+    Review,
+    Export,
+    Wait(&'static str),
+    Blocked,
+}
+
 impl Workspace {
     fn label(self) -> &'static str {
         match self {
@@ -38,9 +57,43 @@ impl Studio {
         self.show_gcode = workspace == Workspace::Preview;
     }
 
-    pub(super) fn workspace_tabs(&mut self, ui: &mut egui::Ui) {
+    fn workflow_action(&self) -> WorkflowAction {
+        if self.text_dialog.is_some() {
+            WorkflowAction::Wait("Finish text editing")
+        } else if self.import_dialog.is_some() || self.import_task.is_some() {
+            WorkflowAction::Wait("Importing…")
+        } else if self.raster_import.is_busy() {
+            if self.workspace == Workspace::Import {
+                WorkflowAction::Wait("Finish image import")
+            } else {
+                WorkflowAction::FinishImport
+            }
+        } else if self.placement_drag.is_some() {
+            WorkflowAction::Wait("Finish placement")
+        } else if self.pending_generation.is_some() {
+            WorkflowAction::Wait("Generating…")
+        } else if self.layers.is_empty() {
+            WorkflowAction::Import
+        } else if self.workspace == Workspace::Import {
+            WorkflowAction::Edit
+        } else if self.can_export(self.air_first) {
+            if self.workspace == Workspace::Preview {
+                WorkflowAction::Export
+            } else {
+                WorkflowAction::Review
+            }
+        } else if self.can_request_generation()
+            && (self.error.is_none() || self.preview_dirty || self.plan_task.is_some())
+        {
+            WorkflowAction::Generate
+        } else {
+            WorkflowAction::Blocked
+        }
+    }
+
+    pub(super) fn workflow_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.horizontal_wrapped(|ui| {
-            for workspace in [Workspace::Edit, Workspace::Import, Workspace::Preview] {
+            for workspace in [Workspace::Import, Workspace::Edit, Workspace::Preview] {
                 if ui
                     .selectable_label(self.workspace == workspace, workspace.label())
                     .clicked()
@@ -48,19 +101,78 @@ impl Studio {
                     self.switch_workspace(workspace);
                 }
             }
-            if self.raster_import.is_busy() {
-                ui.label(
-                    RichText::new("Image import pending · return to Import")
-                        .small()
-                        .color(WARN),
+            ui.separator();
+            ui.checkbox(&mut self.air_first, "Air run (pen up)")
+                .on_hover_text(
+                    "Generate a pen-up-only file for checking clearance. Turn off for drawing.",
                 );
+            let action = self.workflow_action();
+            let label = match action {
+                WorkflowAction::Import => "Add artwork…",
+                WorkflowAction::Edit => "Continue to Edit",
+                WorkflowAction::FinishImport => "Finish image import",
+                WorkflowAction::Generate if self.export_inspection.is_some() => "Regenerate G-code",
+                WorkflowAction::Generate => "Generate G-code",
+                WorkflowAction::Review => "Review G-code",
+                WorkflowAction::Export => "Export G-code…",
+                WorkflowAction::Wait(label) => label,
+                WorkflowAction::Blocked => "Generate G-code",
+            };
+            let enabled = !matches!(action, WorkflowAction::Wait(_) | WorkflowAction::Blocked);
+            let response = ui.add_enabled(
+                enabled,
+                egui::Button::new(
+                    RichText::new(label)
+                        .strong()
+                        .color(Color32::from_rgb(15, 35, 32)),
+                )
+                .fill(ACCENT),
+            );
+            if response.clicked() {
+                match action {
+                    WorkflowAction::Import => self.select_files(ctx),
+                    WorkflowAction::Edit => self.switch_workspace(Workspace::Edit),
+                    WorkflowAction::FinishImport => self.switch_workspace(Workspace::Import),
+                    WorkflowAction::Generate => self.request_generation(self.air_first),
+                    WorkflowAction::Review => self.switch_workspace(Workspace::Preview),
+                    WorkflowAction::Export => self.save_gcode(self.air_first),
+                    _ => {}
+                }
+            }
+            if action == WorkflowAction::Export {
+                ui.menu_button("More exports", |ui| {
+                    if ui.button("Export colors…").clicked() {
+                        ui.close();
+                        self.save_colors(self.air_first);
+                    }
+                });
+            }
+            if self.pending_generation.is_some() {
+                ui.spinner();
             }
         });
+        if self.workflow_action() == WorkflowAction::Blocked {
+            ui.colored_label(WARN, self.generation_unavailable_reason());
+        } else if self.export_inspection.is_some() && !self.can_export(self.air_first) {
+            ui.colored_label(WARN, "Changed — regenerate before export");
+        }
+    }
+
+    pub(super) fn finish_import_navigation(&mut self) {
+        if self.workspace == Workspace::Import
+            && self.import_task.is_none()
+            && !self.raster_import.is_busy()
+            && self.notices.is_empty()
+        {
+            self.inspector_tab = InspectorTab::Layers;
+            self.switch_workspace(Workspace::Edit);
+        }
     }
 
     pub(super) fn workspace_ui(&mut self, ctx: &egui::Context) {
         let (left, right) = dock_widths(ctx.screen_rect().width());
-        egui::SidePanel::left("tool_dock").exact_width(left).resizable(false).show(ctx, |ui| {
+        if self.workspace != Workspace::Preview {
+            egui::SidePanel::left("tool_dock").exact_width(left).resizable(false).show(ctx, |ui| {
             egui::ScrollArea::vertical().id_salt(("tools", self.workspace)).show(ui, |ui| {
                 match self.workspace {
                     Workspace::Edit => {
@@ -100,39 +212,56 @@ impl Studio {
                         ui.separator();
                         for notice in &self.notices { ui.colored_label(WARN, notice); }
                     }
-                    Workspace::Preview => {
-                        section(ui, "GENERATED G-CODE");
-                        ui.label("Review the generated route, then Export.");
-                        ui.small("Change slicing settings in Edit and generate again.");
-                        if ui.button("Edit slicing settings").clicked() {
-                            self.switch_workspace(Workspace::Edit);
-                        }
-                    }
+                    Workspace::Preview => {}
                 }
             });
         });
+        }
         egui::SidePanel::right("layer_dock")
             .exact_width(right)
             .resizable(false)
             .show(ctx, |ui| {
                 self.active_profile_summary(ui);
                 ui.separator();
+                if self.workspace == Workspace::Edit {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.selectable_value(
+                            &mut self.inspector_tab,
+                            InspectorTab::Layers,
+                            "Layers",
+                        );
+                        ui.selectable_value(
+                            &mut self.inspector_tab,
+                            InspectorTab::Settings,
+                            "Slice settings",
+                        );
+                    });
+                    ui.separator();
+                }
+                let settings = self.workspace == Workspace::Edit
+                    && self.inspector_tab == InspectorTab::Settings;
                 egui::ScrollArea::vertical()
-                    .id_salt(("settings_layers_scroll", self.workspace))
+                    .id_salt(("inspector_scroll", settings))
                     .show(ui, |ui| {
-                        if self.workspace == Workspace::Edit {
+                        if settings {
                             section(ui, "SLICE SETTINGS");
                             egui::CollapsingHeader::new("Paths & fill")
                                 .default_open(true)
                                 .show(ui, |ui| self.route_panel(ui));
                             egui::CollapsingHeader::new("Image path filter")
                                 .show(ui, |ui| self.min_stroke_controls(ui));
-                            egui::CollapsingHeader::new("Printer & preset settings")
+                            let open = self.open_machine_settings.then_some(true);
+                            self.open_machine_settings = false;
+                            let machine = egui::CollapsingHeader::new("Printer & preset settings")
+                                .open(open)
                                 .show(ui, |ui| self.machine_panel(ui));
-                            ui.separator();
+                            if open.is_some() {
+                                machine.header_response.scroll_to_me(Some(egui::Align::TOP));
+                            }
+                        } else {
+                            ui.small("Visible layers are included in the output.");
+                            self.artwork_panel(ui);
                         }
-                        ui.small("Visible layers are included in the output.");
-                        self.artwork_panel(ui);
                     });
             });
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -153,13 +282,28 @@ impl Studio {
                 }
                 Workspace::Preview => self.preview_workspace(ui),
                 _ => {
+                    if self.workspace == Workspace::Edit
+                        && self.layers.is_empty()
+                        && !self.raster_import.is_busy()
+                    {
+                        ui.heading("Start your drawing");
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Add artwork…").clicked() {
+                                self.select_files(ctx);
+                            }
+                            if ui.button("Add text…").clicked() {
+                                self.open_text_dialog(None);
+                            }
+                            ui.small("Or choose a drawing tool on the left.");
+                        });
+                    }
                     ui.add_enabled_ui(!self.raster_import.is_busy(), |ui| self.canvas(ui));
                 }
             }
         });
     }
 
-    fn active_profile_summary(&self, ui: &mut egui::Ui) {
+    fn active_profile_summary(&mut self, ui: &mut egui::Ui) {
         // Derive both labels from the current saved profile, never from a stale
         // combo-box selection or a filename. Unknown/custom hardware stays explicit.
         let printer = match self.profile.machine_preset {
@@ -189,6 +333,11 @@ impl Studio {
             ui.add(egui::Label::new(RichText::new(value).strong()).truncate())
                 .on_hover_text(value);
         }
+        if ui.small_button("Printer / preset settings…").clicked() {
+            self.switch_workspace(Workspace::Edit);
+            self.inspector_tab = InspectorTab::Settings;
+            self.open_machine_settings = true;
+        }
     }
 
     fn preview_workspace(&mut self, ui: &mut egui::Ui) {
@@ -198,10 +347,12 @@ impl Studio {
             ui.label("You can inspect the artwork layout in Edit. This profile does not expose runnable commands here.");
             return;
         }
-        ui.heading("G-code Preview");
-        if !self.can_export(self.air_first) {
-            ui.colored_label(WARN, self.export_unavailable_reason(self.air_first));
-        }
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("G-code Preview");
+            if ui.button("Back to Edit").clicked() {
+                self.switch_workspace(Workspace::Edit);
+            }
+        });
         if let Some(inspection) = &mut self.export_inspection {
             egui::ScrollArea::vertical()
                 .id_salt("gcode_workspace")
@@ -210,8 +361,8 @@ impl Studio {
                     inspection.show(ui, self.revision);
                 });
         } else {
-            ui.label("Import or draw artwork, then click 1. Generate G-code.");
-            ui.small("Review the generated commands here, then use 3. Export. Edits require a new generation.");
+            ui.label("Import or draw artwork, then click Generate G-code.");
+            ui.small("Review the generated commands here, then use Export G-code. Edits require a new generation.");
         }
     }
 
@@ -296,6 +447,160 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn primary_action_tracks_snapshot_mode_and_pending_imports() {
+        let mut app = Studio::default();
+        assert_eq!(app.workflow_action(), WorkflowAction::Import);
+        app.add_mark(vec![Point::new(10., 10.), Point::new(20., 20.)], false)
+            .unwrap();
+        app.rebuild();
+        assert_eq!(app.workflow_action(), WorkflowAction::Generate);
+        app.request_generation(app.air_first);
+        assert_eq!(app.workflow_action(), WorkflowAction::Export);
+        let commands = app.export_commands(app.air_first).unwrap();
+        app.switch_workspace(Workspace::Edit);
+        assert_eq!(app.workflow_action(), WorkflowAction::Review);
+        assert!(Arc::ptr_eq(
+            &commands,
+            &app.export_commands(app.air_first).unwrap()
+        ));
+        app.air_first = !app.air_first;
+        assert_eq!(app.workflow_action(), WorkflowAction::Generate);
+        assert!(!app.can_export(app.air_first));
+        app.request_generation(app.air_first);
+        app.options.x += 1.;
+        app.invalidate();
+        assert_eq!(app.workflow_action(), WorkflowAction::Generate);
+        app.request_generation(app.air_first);
+        assert_eq!(app.workflow_action(), WorkflowAction::Wait("Generating…"));
+        app.rebuild();
+        app.finish_pending_generation();
+        assert_eq!(app.workflow_action(), WorkflowAction::Export);
+        app.raster_import.extend(vec![PathBuf::from("pending.png")]);
+        assert_eq!(app.workflow_action(), WorkflowAction::FinishImport);
+        assert!(!app.can_export(app.air_first));
+        app.switch_workspace(Workspace::Import);
+        assert_eq!(
+            app.workflow_action(),
+            WorkflowAction::Wait("Finish image import")
+        );
+    }
+
+    #[test]
+    fn completed_import_moves_to_edit_but_keeps_pending_images_and_notices_visible() {
+        for (pending_image, warning, workspace, expected) in [
+            (false, false, Workspace::Import, Workspace::Edit),
+            (true, false, Workspace::Import, Workspace::Import),
+            (false, true, Workspace::Import, Workspace::Import),
+            (false, false, Workspace::Preview, Workspace::Preview),
+        ] {
+            let mut app = Studio::default();
+            app.switch_workspace(workspace);
+            if pending_image {
+                app.raster_import.extend(vec![PathBuf::from("next.png")]);
+            }
+            let artwork = penplot::import_bytes(
+                "sample.svg",
+                include_bytes!("../examples/alignment-card.svg"),
+                &ImportOptions::default(),
+            )
+            .unwrap();
+            let (sender, receiver) = mpsc::channel();
+            app.import_task = Some(receiver);
+            sender
+                .send(ImportReport {
+                    items: vec![Imported {
+                        name: "sample.svg".into(),
+                        artwork,
+                    }],
+                    notices: if warning {
+                        vec!["Review import warning".into()]
+                    } else {
+                        vec![]
+                    },
+                })
+                .unwrap();
+            app.poll_import();
+            assert_eq!(app.workspace, expected);
+            assert_eq!(app.layers.len(), 1);
+            assert_eq!(app.selected, Some(Selection::Layer(0)));
+        }
+    }
+
+    #[test]
+    fn actual_primary_button_generates_then_review_preserves_commands() {
+        let mut app = Studio::default();
+        app.add_mark(vec![Point::new(10., 10.), Point::new(20., 20.)], false)
+            .unwrap();
+        app.rebuild();
+        let ctx = egui::Context::default();
+        let frame = |app: &mut Studio, events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(760., 560.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::TopBottomPanel::top("test_header").show(ctx, |ui| app.header(ui, ctx));
+                },
+            )
+        };
+        let click = |app: &mut Studio, label: &str| {
+            let _ = frame(app, vec![]);
+            let output = frame(app, vec![]);
+            let pos = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.job.text == label => {
+                        let point = t.pos + t.galley.rect.center().to_vec2();
+                        assert!(s.clip_rect.contains(point));
+                        Some(point)
+                    }
+                    _ => None,
+                })
+                .expect("primary action is visible on a narrow window");
+            for pressed in [true, false] {
+                let _ = frame(
+                    app,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+        };
+        click(&mut app, "Generate G-code");
+        assert_eq!(app.workspace, Workspace::Preview);
+        let original = app.export_commands(app.air_first).unwrap();
+        app.switch_workspace(Workspace::Edit);
+        click(&mut app, "Review G-code");
+        assert_eq!(app.workspace, Workspace::Preview);
+        assert!(Arc::ptr_eq(
+            &original,
+            &app.export_commands(app.air_first).unwrap()
+        ));
+        app.options.x += 2.;
+        app.invalidate();
+        app.rebuild();
+        click(&mut app, "Regenerate G-code");
+        assert_ne!(
+            original.gcode,
+            app.export_commands(app.air_first).unwrap().gcode
+        );
+        app.options.x = -1000.;
+        app.invalidate();
+        app.rebuild();
+        assert_eq!(app.workflow_action(), WorkflowAction::Blocked);
+        assert!(!app.can_export(app.air_first));
+    }
 
     #[test]
     fn generate_then_preview_then_export_reuses_exact_commands_and_edits_require_regeneration() {

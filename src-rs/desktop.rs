@@ -21,7 +21,7 @@ mod object_edit;
 use object_edit::{ObjectContext, Selection};
 
 mod workspace;
-use workspace::Workspace;
+use workspace::{InspectorTab, Workspace};
 
 mod bucket_ui;
 mod raster_ui;
@@ -139,6 +139,8 @@ struct Studio {
     profile: Profile,
     options: JobOptions,
     workspace: Workspace,
+    inspector_tab: InspectorTab,
+    open_machine_settings: bool,
     pending_generation: Option<(u64, bool)>,
     tools: Tool,
     bucket_defaults: penplot::PatternSettings,
@@ -200,6 +202,8 @@ impl Default for Studio {
                 ..JobOptions::default()
             },
             workspace: Workspace::Edit,
+            inspector_tab: InspectorTab::Layers,
+            open_machine_settings: false,
             pending_generation: None,
             tools: Tool::Pan,
             bucket_defaults: penplot::PatternSettings {
@@ -327,7 +331,13 @@ impl Studio {
         self.step_player(ctx);
         self.finish_pending_generation();
         egui::TopBottomPanel::top("header").show(ctx, |ui| self.header(ui, ctx));
-        egui::TopBottomPanel::bottom("timeline").show(ctx, |ui| self.timeline(ui));
+        egui::TopBottomPanel::bottom("timeline").show(ctx, |ui| {
+            if self.workspace == Workspace::Preview {
+                ui.small(&self.status);
+            } else {
+                self.timeline(ui);
+            }
+        });
         self.workspace_ui(ctx);
         self.help_window(ctx);
         self.confirm_project_actions(ctx);
@@ -409,61 +419,8 @@ impl Studio {
                 self.help_open = true;
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut self.air_first, "Air run")
-                .on_hover_text("Generate a pen-up-only file for checking clearance.");
-            if ui
-                .add_enabled(
-                    self.can_request_generation(),
-                    egui::Button::new("1. Generate G-code"),
-                )
-                .clicked()
-            {
-                self.request_generation(self.air_first);
-            }
-            if ui
-                .add_enabled(
-                    self.export_inspection.is_some(),
-                    egui::Button::new("2. Preview"),
-                )
-                .clicked()
-            {
-                self.switch_workspace(Workspace::Preview);
-            }
-            if ui
-                .add_enabled(
-                    self.can_export(self.air_first),
-                    egui::Button::new("3. Export…"),
-                )
-                .on_hover_text("Save exactly the generated commands shown in Preview.")
-                .clicked()
-            {
-                self.save_gcode(self.air_first);
-            }
-            if ui
-                .add_enabled(
-                    self.can_export(self.air_first),
-                    egui::Button::new("Export colors…"),
-                )
-                .on_hover_text(
-                    "Export the generated job as separate pen passes at fixed paper coordinates.",
-                )
-                .clicked()
-            {
-                self.save_colors(self.air_first);
-            }
-            if self.pending_generation.is_some() {
-                ui.spinner();
-                ui.label("Generating…");
-            } else if self.export_inspection.is_some() && !self.can_export(self.air_first) {
-                ui.colored_label(WARN, "Changed — generate again before export");
-            }
-        });
-        if let Some(reason) = self.profile.export_blocker() {
-            ui.colored_label(WARN, reason);
-        }
         ui.separator();
-        self.workspace_tabs(ui);
+        self.workflow_bar(ui, ctx);
         ui.add_space(5.0);
     }
 
@@ -618,8 +575,9 @@ impl Studio {
             });
         }
         self.selected = Some(Selection::Layer(self.layers.len() - 1));
-        self.status = "Image layer imported. Check placement before export.".into();
+        self.status = "Image layer imported. Check placement in Edit.".into();
         self.invalidate();
+        self.finish_import_navigation();
     }
 
     fn poll_import(&mut self) {
@@ -648,6 +606,7 @@ impl Studio {
                     self.status =
                         format!("{count} layer(s) imported. Check placement before export.");
                     self.invalidate();
+                    self.finish_import_navigation();
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.import_task = None;
@@ -968,12 +927,12 @@ impl Studio {
             .show(ctx, |ui| {
                 if self.japanese {
                     ui.label("1. Import で図面を読み込みます。Fit to usable bed で描画範囲に収めます。");
-                    ui.label("2. Machine で原点から実測した描画 Z・退避 Z、オフセット、可動範囲を設定します。");
+                    ui.label("2. Edit 右側の Slice settings → Printer & preset settings で実測した Z・速度・範囲を設定します。");
                     ui.label("3. 機械側でペンを逃がして原点復帰し、まず Air run（ペン上げのみ）で干渉を確認します。");
-                    ui.label("4. Generate G-code → Preview → Export の順に進みます。描画用は Air run を外して再生成します。");
+                    ui.label("4. 上部の Generate G-code で生成し、Preview で確認して Export G-code。変更後は Regenerate G-code です。");
                 } else {
                     ui.label("1. Import your drawing and use Fit to usable bed if needed.");
-                    ui.label("2. Enter measured Draw Z, Clearance Z, offsets and travel limits in Machine before running on hardware.");
+                    ui.label("2. Enter measured Draw Z, Clearance Z, offsets and travel limits in Edit → Slice settings → Printer & preset settings before running on hardware.");
                     ui.label("3. Home manually with clearance; export and verify a pen-up air run.");
                     ui.label("4. Generate G-code, inspect Preview, then Export. Uncheck Air run and generate again for the drawing file.");
                 }
