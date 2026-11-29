@@ -2,7 +2,23 @@
 
 SVG・DXF・画像を読み込み、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
-## ダウンロード（v0.13.0）
+## ダウンロード（v0.13.1）
+
+[Windows x64 ZIP v0.13.1](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.13.1/Penplot-Gcoder-v0.13.1-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.13.1) ／ [文字の操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/9c2a311ef1851c36dd3f0d1da6977fdf2bed5fe4/docs/TEXT-WRITING.ja.md)
+
+**フォント未検出で文字を追加・編集できない状態を修正しました。** 使える書体を選択し、警告が表示されていても **Preview paths → この書体で適用 / Apply replacement** と進めます。追加・適用・キャンセルはダイアログ下部へ常時表示。ファイルから読み込んだ書体は、アプリを閉じるまで次の追加・再編集へ引き継ぎます。
+
+## v0.13.1 の実画面
+
+Linux の実アプリで、元フォントがない状態から代替書体をプレビュー・適用し、新規文字を追加して G-code を生成した画面です。
+
+![フォント未検出の警告が出てもプレビュー・適用へ進める実画面](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/9c2a311ef1851c36dd3f0d1da6977fdf2bed5fe4/docs/screenshots/studio-v0.13.1-font-recovery.png)
+
+![文字の追加後に生成したG-codeと2レイヤーの実画面](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/9c2a311ef1851c36dd3f0d1da6977fdf2bed5fe4/docs/screenshots/studio-v0.13.1-added-gcode.png)
+
+全機能153件・GUIなし90件の回帰テストを実施。Windowsの実操作・実IME入力、ネイティブ保存ダイアログ完了と実機描画・彫刻精度は未検証です。フォント本体は同梱せず、適用前の保存済み経路を保持します。
+
+## 旧版のダウンロード（v0.13.0）
 
 [Windows x64 ZIP v0.13.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.13.0/Penplot-Gcoder-v0.13.0-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.13.0) ／ [操作ガイド：一本線の文字](https://github.com/Xenoah/Penplot-Gcoder/blob/c6b921b9db4eeb682997ea3700d3d8dd2e907305/docs/TEXT-WRITING.ja.md)
 
