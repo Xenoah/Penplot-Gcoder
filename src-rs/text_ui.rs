@@ -3,7 +3,7 @@ use super::*;
 use penplot::text_outline::{self, FontFace, FontIdentity};
 use penplot::{TextLayer, TraceMode};
 
-type OutlineResult = Result<(Artwork, FontIdentity), String>;
+type TextResult = Result<(Artwork, FontIdentity), String>;
 struct Catalogue {
     faces: Vec<FontFace>,
     exact: Option<usize>,
@@ -24,7 +24,7 @@ pub(super) struct TextDialog {
     chosen: Option<usize>,
     catalogue: Option<mpsc::Receiver<Catalogue>>,
     file_task: Option<mpsc::Receiver<Result<Vec<FontFace>, String>>>,
-    worker: Option<(u64, mpsc::Receiver<OutlineResult>)>,
+    worker: Option<(u64, mpsc::Receiver<TextResult>)>,
     revision: u64,
     preview: Option<(u64, Artwork, FontIdentity)>,
     replacement_confirmed: bool,
@@ -46,7 +46,7 @@ impl TextDialog {
             content: metadata.map_or_else(String::new, |t| t.content.clone()),
             em_mm: metadata.map_or(10., |t| t.em_mm),
             tolerance_mm: metadata.map_or(0.025, |t| t.tolerance_mm),
-            trace: metadata.map_or(TraceMode::Outline, |t| t.trace),
+            trace: metadata.map_or(TraceMode::Centerline, |t| t.trace),
             x: 10.,
             y: 10.,
             rotation_deg: 0.,
@@ -165,7 +165,7 @@ impl TextDialog {
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.worker = None;
-                    self.error = Some("Text outline worker stopped. Preview again.".into());
+                    self.error = Some("Text path worker stopped. Preview again.".into());
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
@@ -212,7 +212,7 @@ impl TextDialog {
             && (!self.replacement_needed() || self.replacement_confirmed)
     }
 
-    fn show(&mut self, ctx: &egui::Context) -> (bool, bool) {
+    fn show(&mut self, ctx: &egui::Context, japanese: bool) -> (bool, bool) {
         self.poll(ctx);
         let (mut apply, mut cancel) = (false, false);
         let response = egui::Modal::new(egui::Id::new("text_editor")).show(ctx, |ui| {
@@ -223,6 +223,20 @@ impl TextDialog {
                 let mut changed = ui.add(egui::TextEdit::multiline(&mut self.content)
                     .id(egui::Id::new("text_body")).desired_rows(4).desired_width(f32::INFINITY)
                     .char_limit(text_outline::MAX_TEXT_CHARS).hint_text("日本語 / Text")).changed();
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(if japanese { "文字の描き方" } else { "Text drawing" });
+                    changed |= ui.selectable_value(&mut self.trace, TraceMode::Centerline,
+                        if japanese { "一本線で書く" } else { "Write single lines" }).changed();
+                    changed |= ui.selectable_value(&mut self.trace, TraceMode::Outline,
+                        if japanese { "外枠を描く" } else { "Draw outlines" }).changed();
+                });
+                ui.small(match (self.trace, japanese) {
+                    (TraceMode::Centerline, true) => "文字の中心をペンでたどります。字形からの推定で、手書きの筆順とは異なる場合があります。",
+                    (TraceMode::Centerline, false) => "Follow the middle of each letter with the pen. Paths are inferred from the font, so stroke order may differ from handwriting.",
+                    (TraceMode::Outline, true) => "文字の外側と内側の輪郭を描きます。一本線で書くには上の方式を切り替えてください。",
+                    (TraceMode::Outline, false) => "Trace the outer and inner edges of the letters. Choose Write single lines above for pen writing.",
+                });
+
                 if self.catalogue.is_some() { ui.horizontal(|ui| { ui.spinner(); ui.label("Finding installed fonts…"); }); }
                 let old_chosen = self.chosen;
                 let family = self.chosen.and_then(|i| self.faces.get(i)).map(|f| f.family.clone());
@@ -273,10 +287,6 @@ impl TextDialog {
                     changed |= ui.add(egui::DragValue::new(&mut self.y).range(-1e8..=1e8).speed(0.5)).changed();
                 });
                 ui.small("Size and position are in the current bed view. Em size is not the visible letter height. Existing rotation is preserved; later job scaling also scales text.");
-                changed |= raster_ui::trace_mode_controls(ui, &mut self.trace);
-                if self.trace == TraceMode::Centerline {
-                    ui.small("Centerlines are inferred from the font shape, not handwritten stroke order.");
-                }
                 if changed { self.invalidate(); }
                 ui.horizontal(|ui| {
                     if ui.add_enabled(self.chosen.is_some() && self.worker.is_none() && self.file_task.is_none() && self.catalogue.is_none(), egui::Button::new("Preview paths")).clicked() { self.generate(); }
@@ -423,7 +433,7 @@ impl Studio {
         let Some(mut dialog) = self.text_dialog.take() else {
             return;
         };
-        let (apply, cancel) = dialog.show(ctx);
+        let (apply, cancel) = dialog.show(ctx, self.japanese);
         if apply {
             match self.apply_text(&dialog) {
                 Ok(()) => return,
@@ -527,7 +537,21 @@ impl Studio {
         self.selected = Some(Selection::Layer(index));
         self.switch_workspace(Workspace::Edit);
         self.invalidate();
-        self.status = "Text outlines saved. Select the layer and Edit text… to change it.".into();
+        self.status = match (dialog.trace, self.japanese) {
+            (TraceMode::Centerline, true) => {
+                "一本線の文字を追加・更新しました。Generate G-code で描画経路を確認できます。"
+            }
+            (TraceMode::Centerline, false) => {
+                "Single-line text saved. Generate G-code to inspect its drawing paths."
+            }
+            (TraceMode::Outline, true) => {
+                "外枠の文字を追加・更新しました。Edit text… から描き方を変更できます。"
+            }
+            (TraceMode::Outline, false) => {
+                "Text outlines saved. Use Edit text… to change the drawing style."
+            }
+        }
+        .into();
         Ok(())
     }
 }
@@ -548,6 +572,8 @@ mod tests {
         let mut draft =
             TextDialog::from_metadata(target, app.revision, metadata, app.text_world_transform());
         draft.content = content.into();
+        // Existing outline fixtures explicitly keep their historical drawing mode.
+        draft.trace = TraceMode::Outline;
         let font = font();
         let (art, id) = text_outline::outline_text_with_identity(
             &font,
@@ -626,19 +652,22 @@ mod tests {
     }
 
     #[test]
-    fn centerline_text_reopens_in_the_same_trace_mode_and_plots_one_ring() {
+    fn new_text_writes_single_lines_by_default_and_reopens_without_double_outlines() {
         let mut app = Studio::default();
-        let mut draft = prepare(&app, None, "O");
-        draft.trace = TraceMode::Centerline;
-        let (art, id) = text_outline::trace_text_with_identity(
-            &draft.faces[0],
-            "O",
-            draft.em_mm,
-            draft.tolerance_mm,
-            draft.trace,
-        )
-        .unwrap();
-        draft.preview = Some((draft.revision, art, id));
+        let mut draft =
+            TextDialog::from_metadata(None, app.revision, None, app.text_world_transform());
+        assert_eq!(draft.trace, TraceMode::Centerline);
+        draft.content = "O".into();
+        draft.faces = vec![font()];
+        draft.chosen = Some(0);
+        draft.generate();
+        let ctx = egui::Context::default();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while draft.worker.is_some() && std::time::Instant::now() < deadline {
+            draft.poll(&ctx);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(draft.can_apply(), "{:?}", draft.error);
         app.apply_text(&draft).unwrap();
         app.rebuild();
         assert_eq!(app.planned.len(), 1);
@@ -656,6 +685,31 @@ mod tests {
         );
         assert_eq!(reopened.trace, TraceMode::Centerline);
         assert_eq!(project.layers[0].strokes.len(), 1);
+    }
+
+    #[test]
+    fn old_text_without_trace_field_keeps_outlines_until_explicitly_changed() {
+        let mut app = Studio::default();
+        let draft = prepare(&app, None, "O");
+        app.apply_text(&draft).unwrap();
+        app.rebuild();
+        let expected = app.generate_commands(false).unwrap().gcode.clone();
+        let json = app.as_project().to_json().unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert!(value["layers"][0]["text"].get("trace").is_none());
+        let restored = Project::from_json(&json).unwrap();
+        let metadata = restored.layers[0].text.as_ref().unwrap();
+        let edit = TextDialog::from_metadata(
+            Some(0),
+            app.revision,
+            Some(metadata),
+            app.text_world_transform(),
+        );
+        assert_eq!(edit.trace, TraceMode::Outline);
+        assert_eq!(restored.layers[0].strokes.len(), 2);
+        app.layers[0].strokes = restored.layers[0].strokes.clone().into();
+        app.rebuild();
+        assert_eq!(app.generate_commands(false).unwrap().gcode, expected);
     }
 
     #[test]
