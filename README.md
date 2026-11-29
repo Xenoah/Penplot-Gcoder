@@ -2,7 +2,15 @@
 
 SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
-## v0.15.0：次の操作が分かるUIフロー
+## v0.16.0：G-codeのズーム・タイムライン・3D再生
+
+**G-code Preview上でホイールズーム、ドラッグ移動、Reset view。生成済みコマンドをPlayで再生し、秒数・色付きタイムラインで途中へ移動できます。** 2D / 3Dは同じ再生位置を共有し、現在の命令行・紙上XY・指令Z・F値を表示します。Editは2D編集専用になりました。
+
+[Windows x64 ZIP v0.16.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.16.0/Penplot-Gcoder-v0.16.0-Windows-x64.zip) / [操作ガイド](docs/WORKSPACE.ja.md) / [変更内容と検証](docs/releases/v0.16.0.md)
+
+XY移動・Z上下・G4待機を出力ファイルから読み取り、指定F値で補間します。初期位置が不明な最初のXY/Z移動、実機の加減速・ファームウェア制限・干渉は再現しません。再生やズームは表示だけの操作で、ExportするG-codeを変更しません。
+
+## 旧版 v0.15.0：次の操作が分かるUIフロー
 
 上部の主ボタンが **Generate G-code → Export G-code** と進みます。生成済みでEditへ戻ると **Review G-code**、変更後は **Regenerate G-code**。取り込み完了後はEditへ戻り、右側は **Layers / Slice settings** を切り替えて使います。右上の機種・プリセットから設定へ直接移動できます。生成プレビューは確認領域を広げ、画像取り込みのAdd image / Cancelは常時表示にしました。
 
@@ -98,11 +106,11 @@ OTF／TTF のベクトル輪郭から中心経路を計算し、文字の階段�
 ## まず試す（実機なし）
 
 1. Windows x64 ビルドの `penplot-studio.exe` を起動。ソースからは下記 `cargo run`。同梱の `examples/alignment-card.svg` を画面にドロップする。
-2. 2D の **Move / Scale** では、レイヤーを選んで枠内をドラッグすると移動、角をドラッグすると縦横比を保って拡大・縮小。**Rotate** の丸いハンドルも選択レイヤーだけに作用する。Shift で移動を軸に固定・回転を 15° 刻みにし、Esc で操作を取り消せる。**Edit** の左側で選択レイヤーの幅・高さ・位置を数値で調整できる。**Edit** の右側の **Slice settings → Paths & fill → PATH PLANNING** で輪郭だけ／平行ハッチ／クロスハッチを比較する。実線が描画。ペン上げ移動の破線はタイムラインの Show travel で表示する（初期状態は非表示）。**3D lifts** ではストローク間のリフトを立体表示し、Z は 1〜12 倍に誇張できる（[画面例](docs/studio-lifts.png)）。実機の干渉判定ではない。
+2. 2D の **Move / Scale** では、レイヤーを選んで枠内をドラッグすると移動、角をドラッグすると縦横比を保って拡大・縮小。**Rotate** の丸いハンドルも選択レイヤーだけに作用する。Shift で移動を軸に固定・回転を 15° 刻みにし、Esc で操作を取り消せる。**Edit** の左側で選択レイヤーの幅・高さ・位置を数値で調整できる。**Edit** の右側の **Slice settings → Paths & fill → PATH PLANNING** で輪郭だけ／平行ハッチ／クロスハッチを比較する。実線が描画。ペン上げ移動の破線は下部の Show travel で表示する（初期状態は非表示）。3Dと再生は生成後の **G-code Preview** に集約した。
 3. 外枠は原寸 40 × 24 mm。**Fit to usable bed** は全表示レイヤーをまとめて拡縮する操作なので、原寸で使うなら押さない。
 4. ファイルを実機で使う段階で、**Edit → Slice settings → Printer & preset settings → MACHINE PROFILE** に接触・退避 Z、送り、実際の可動範囲と取付補正を入力する。先に **Air run** をオンにして **Generate G-code → Preview → Export G-code** で全経路ペン上げの空走ファイルを出力する。[K9 の実測・手動 HOME・初回テスト](docs/K9.md) / [P1S・Aries の機種プリセットと絶対 Z](docs/MACHINE-PRESETS.md)
 
-生成後は、G-code の丸め済みコマンドから作った 2D プレビューを **G-code Preview** タブで表示します。編集中のルートとは独立したスナップショットで、通常描画のペン上げ移動は表示を切り替えられます。画面下部の概算時間は通常／空走を併記し、加減速・初期移動・ファームウェアの処理時間を含みません。
+生成後は **G-code Preview** で2D / 3Dを切り替え、Playで動きを確認できます。下部の秒数と色付きタイムラインでシークし、現在のG-code行と位置を確認してください。Z exaggerationは1〜12倍の表示倍率です。初期移動・加減速・ファームウェアの処理時間は含みません。
 
 ## ワークスペース
 

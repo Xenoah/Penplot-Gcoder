@@ -146,8 +146,6 @@ struct Studio {
     bucket_defaults: penplot::PatternSettings,
     grayscale_preview: bool,
     frame: Camera,
-    isometric: bool,
-    z_exaggeration: f64,
     draft: Vec<Point>,
     notices: Vec<String>,
     profile_notices: Vec<String>,
@@ -158,9 +156,6 @@ struct Studio {
     placement_drag: Option<PlacementDrag>,
     placement_bounds_cache: Option<(u64, usize, Option<[Point; 4]>)>,
     show_travel: bool,
-    play: bool,
-    shown: usize,
-    last_tick: f64,
     import_task: Option<mpsc::Receiver<ImportReport>>,
     raster_import: RasterImport,
     raster_removed: (usize, f64),
@@ -212,8 +207,6 @@ impl Default for Studio {
             },
             grayscale_preview: false,
             frame: Camera::default(),
-            isometric: false,
-            z_exaggeration: 3.0,
             draft: Vec::new(),
             notices: Vec::new(),
             profile_notices: Vec::new(),
@@ -224,9 +217,6 @@ impl Default for Studio {
             placement_drag: None,
             placement_bounds_cache: None,
             show_travel: false,
-            play: false,
-            shown: 0,
-            last_tick: 0.0,
             import_task: None,
             raster_import: RasterImport::default(),
             raster_removed: (0, 0.0),
@@ -328,11 +318,13 @@ impl Studio {
             self.begin_import(ctx, paths);
         }
         self.poll_plan(ctx);
-        self.step_player(ctx);
         self.finish_pending_generation();
         egui::TopBottomPanel::top("header").show(ctx, |ui| self.header(ui, ctx));
         egui::TopBottomPanel::bottom("timeline").show(ctx, |ui| {
             if self.workspace == Workspace::Preview {
+                if let Some(inspection) = &mut self.export_inspection {
+                    inspection.playback_controls(ui);
+                }
                 ui.small(&self.status);
             } else {
                 self.timeline(ui);
@@ -694,39 +686,13 @@ impl Studio {
         self.planned.clear();
         self.route_targets.clear();
         self.object_context = None;
-        self.shown = 0;
         self.error = None;
         self.raster_removed = (0, 0.0);
-        self.play = false;
-    }
-
-    fn step_player(&mut self, ctx: &egui::Context) {
-        if !self.play {
-            return;
-        }
-        let now = ctx.input(|input| input.time);
-        if now - self.last_tick >= 0.085 {
-            self.shown = (self.shown + 1).min(self.planned.len());
-            self.last_tick = now;
-            self.play = self.shown < self.planned.len();
-        }
-        if self.play {
-            ctx.request_repaint_after(Duration::from_millis(33));
-        }
     }
 
     fn timeline(&mut self, ui: &mut egui::Ui) {
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
-            let count = self.planned.len();
-            if ui.add_enabled(count != 0, egui::Button::new(if self.play { "Pause" } else { "Play" })).clicked() {
-                if self.shown >= count {
-                    self.shown = 0;
-                }
-                self.play = !self.play;
-                ui.ctx().request_repaint();
-            }
-            ui.add_enabled(count != 0, egui::Slider::new(&mut self.shown, 0..=count).text("strokes"));
             ui.checkbox(&mut self.show_travel, "Show travel")
                 .on_hover_text("Pen-up moves between strokes. The initial carriage position is not simulated.");
             ui.separator();
@@ -857,7 +823,6 @@ impl Studio {
         self.profile = project.profile;
         self.import_options = project.import_options;
         self.frame = Camera::default();
-        self.isometric = false;
         self.tools = Tool::Pan;
         self.draft.clear();
         self.notices.clear();
@@ -1667,7 +1632,6 @@ impl Studio {
             Ok((planned, output)) => {
                 self.planned = planned;
                 self.route_targets = self.build_route_targets();
-                self.shown = self.planned.len();
                 match output {
                     Ok(output) => self.output = Some(Arc::new(output)),
                     Err(error) => self.error = Some(error),
@@ -2100,8 +2064,6 @@ impl Studio {
         {
             let handle = placement_handle(self.tools, press, bounds.map(|p| map.screen(p)), bounds);
             if let Some(handle) = handle {
-                self.play = false;
-                self.shown = self.planned.len();
                 self.placement_drag = Some(PlacementDrag {
                     bounds,
                     cursor_start: map.paper(press),
@@ -2130,20 +2092,6 @@ impl Studio {
 
     fn canvas(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.isometric, false, "2D");
-            ui.selectable_value(&mut self.isometric, true, "3D lifts");
-            ui.separator();
-            if self.isometric {
-                ui.label("Z exaggeration");
-                ui.add(
-                    egui::DragValue::new(&mut self.z_exaggeration)
-                        .range(1.0..=12.0)
-                        .speed(0.1)
-                        .suffix("×"),
-                );
-                ui.label(RichText::new("Drawing simulation · not collision checked").weak());
-                return;
-            }
             if ui.button("Reset view").clicked() {
                 self.frame = Camera::default();
             }
@@ -2176,12 +2124,6 @@ impl Studio {
             };
             ui.label(RichText::new(hint).weak());
         });
-        if self.isometric {
-            self.draft.clear();
-            self.placement_drag = None;
-            self.isometric_canvas(ui);
-            return;
-        }
         let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let base = response.rect;
         let bed_x = if (0.001..=10_000.0).contains(&self.profile.bed_x) {
@@ -2327,135 +2269,6 @@ impl Studio {
         );
     }
 
-    fn isometric_canvas(&self, ui: &mut egui::Ui) {
-        let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::hover());
-        let base = response.rect;
-        let painter = painter.with_clip_rect(base);
-        painter.rect_filled(base, 7.0, Color32::from_rgb(15, 21, 27));
-        let bed_x = self.profile.bed_x;
-        let bed_y = self.profile.bed_y;
-        let up = self.profile.clearance_z();
-        let down = self.profile.pen_down_z + self.profile.offset_z;
-        let Some(map) = IsoMap::fit(
-            base.shrink2(egui::vec2(32.0, 55.0)),
-            bed_x,
-            bed_y,
-            up,
-            down,
-            self.z_exaggeration,
-        ) else {
-            painter.text(
-                base.center(),
-                egui::Align2::CENTER_CENTER,
-                "Check the machine dimensions and Z settings.",
-                FontId::proportional(15.0),
-                WARN,
-            );
-            return;
-        };
-        let corners = [
-            Point::new(0.0, 0.0),
-            Point::new(bed_x, 0.0),
-            Point::new(bed_x, bed_y),
-            Point::new(0.0, bed_y),
-        ];
-        let screen: Vec<_> = corners
-            .into_iter()
-            .map(|point| map.screen(point, 0.0))
-            .collect();
-        painter.add(egui::Shape::convex_polygon(
-            screen,
-            Color32::from_rgb(38, 53, 59),
-            Ink::new(1.3, Color32::from_rgb(83, 113, 118)),
-        ));
-        let grid = Ink::new(1.0, Color32::from_rgb(59, 78, 82));
-        for i in 1..10 {
-            let x = bed_x * f64::from(i) / 10.0;
-            let y = bed_y * f64::from(i) / 10.0;
-            painter.line_segment(
-                [
-                    map.screen(Point::new(x, 0.0), 0.0),
-                    map.screen(Point::new(x, bed_y), 0.0),
-                ],
-                grid,
-            );
-            painter.line_segment(
-                [
-                    map.screen(Point::new(0.0, y), 0.0),
-                    map.screen(Point::new(bed_x, y), 0.0),
-                ],
-                grid,
-            );
-        }
-        for (point, axis) in [
-            (Point::new(bed_x, 0.0), "+X"),
-            (Point::new(0.0, bed_y), "+Y"),
-        ] {
-            painter.text(
-                map.screen(point, 0.0),
-                egui::Align2::CENTER_TOP,
-                axis,
-                FontId::monospace(11.0),
-                BED,
-            );
-        }
-        let canvas = painter.clip_rect().expand(2.0);
-        trace_segments_with_curves(
-            &self.planned[..self.shown.min(self.planned.len())],
-            self.output
-                .as_deref()
-                .map_or(&[], |output| &output.curved_travel),
-            up,
-            down,
-            |segment| {
-                let a = map.screen(segment.from.0, segment.from.1);
-                let b = map.screen(segment.to.0, segment.to.1);
-                if !Rect::from_two_pos(a, b).intersects(canvas) {
-                    return;
-                }
-                match segment.kind {
-                    MoveKind::Travel if self.show_travel => {
-                        paint_dashes(&painter, a, b, Ink::new(1.1, WARN))
-                    }
-                    MoveKind::Travel => (),
-                    _ => {
-                        painter.line_segment([a, b], Ink::new(1.6, segment.kind.color()));
-                    }
-                }
-            },
-        );
-        let mut legend = base.left_top() + egui::vec2(15.0, 13.0);
-        for (kind, name) in [
-            (MoveKind::Draw, "Draw"),
-            (MoveKind::Travel, "Travel"),
-            (MoveKind::Lift, "Lift"),
-            (MoveKind::Lower, "Lower"),
-        ] {
-            painter.line_segment(
-                [
-                    legend + egui::vec2(0.0, 7.0),
-                    legend + egui::vec2(15.0, 7.0),
-                ],
-                Ink::new(2.0, kind.color()),
-            );
-            painter.text(
-                legend + egui::vec2(20.0, 0.0),
-                egui::Align2::LEFT_TOP,
-                name,
-                FontId::proportional(13.0),
-                BED,
-            );
-            legend.x += 72.0;
-        }
-        painter.text(
-            base.left_bottom() + egui::vec2(15.0, -13.0),
-            egui::Align2::LEFT_BOTTOM,
-            format!("Commanded Z: up {up:.3} mm   /   down {down:.3} mm"),
-            FontId::monospace(11.0),
-            BED,
-        );
-    }
-
     fn grid(&self, painter: &egui::Painter, map: CanvasMap, bed_x: f64, bed_y: f64) {
         let mut step = 5.0_f64;
         while (step as f32 * map.scale) < 13.0 || bed_x.max(bed_y) / step > 80.0 {
@@ -2510,9 +2323,7 @@ impl Studio {
                 .map(|drag| drag.motion);
             let transform = |point| motion.map_or(point, |motion| motion.apply(point));
             let start = map.screen(transform(first));
-            let active = index < self.shown;
-            if active
-                && self.show_travel
+            if self.show_travel
                 && drag.is_none()
                 && let Some(last) = previous
             {
@@ -2530,11 +2341,7 @@ impl Studio {
                     paint_dashes(painter, last, start, ink);
                 }
             }
-            let color = if active {
-                route_color(&stroke.layer)
-            } else {
-                Color32::from_rgb(193, 200, 198)
-            };
+            let color = route_color(&stroke.layer);
             let selected = self
                 .selected
                 .zip(self.route_targets.get(index).copied().flatten())
@@ -2542,21 +2349,10 @@ impl Studio {
             let ink = if let Some(pattern) = self.pattern_for_route(stroke) {
                 Ink::new(
                     (pattern.pen_width_mm as f32 * map.scale).max(0.15),
-                    if active {
-                        Color32::BLACK
-                    } else {
-                        Color32::from_gray(190)
-                    },
+                    Color32::BLACK,
                 )
             } else if self.grayscale_preview {
-                Ink::new(
-                    1.25,
-                    if active {
-                        Color32::from_gray(65)
-                    } else {
-                        Color32::from_gray(190)
-                    },
-                )
+                Ink::new(1.25, Color32::from_gray(65))
             } else if selected {
                 Ink::new(
                     2.4,
@@ -2567,7 +2363,7 @@ impl Studio {
                     },
                 )
             } else {
-                Ink::new(if active { 1.7 } else { 1.25 }, color)
+                Ink::new(1.7, color)
             };
             let mut last = start;
             for &point in &stroke.points[1..] {
@@ -2740,124 +2536,6 @@ impl Studio {
     }
 }
 
-#[derive(Clone, Copy)]
-struct IsoMap {
-    anchor: Pos2,
-    scale: f32,
-    z_exaggeration: f64,
-}
-
-impl IsoMap {
-    fn fit(
-        rect: Rect,
-        bed_x: f64,
-        bed_y: f64,
-        up: f64,
-        down: f64,
-        z_exaggeration: f64,
-    ) -> Option<Self> {
-        if !(0.001..=10_000.0).contains(&bed_x)
-            || !(0.001..=10_000.0).contains(&bed_y)
-            || !up.is_finite()
-            || !down.is_finite()
-            || up.abs() > 20_000.0
-            || down.abs() > 20_000.0
-        {
-            return None;
-        }
-        let z_span = up.max(down).max(0.0) - up.min(down).min(0.0);
-        let z_top = up.max(down).max(0.0);
-        let x_lo = -0.866_025_4 * bed_y;
-        let x_hi = 0.866_025_4 * bed_x;
-        let y_lo = -z_top * z_exaggeration;
-        let y_hi = y_lo + (bed_x + bed_y) * 0.5 + z_span * z_exaggeration;
-        let scale = (rect.width().max(20.0) / (x_hi - x_lo) as f32)
-            .min(rect.height().max(20.0) / (y_hi - y_lo) as f32);
-        Some(Self {
-            anchor: rect.center()
-                - egui::vec2((x_lo + x_hi) as f32 * 0.5, (y_lo + y_hi) as f32 * 0.5) * scale,
-            scale,
-            z_exaggeration,
-        })
-    }
-
-    fn screen(self, point: Point, z: f64) -> Pos2 {
-        self.anchor
-            + egui::vec2(
-                ((point.x - point.y) * 0.866_025_4) as f32,
-                ((point.x + point.y) * 0.5 - z * self.z_exaggeration) as f32,
-            ) * self.scale
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MoveKind {
-    Draw,
-    Travel,
-    Lift,
-    Lower,
-}
-
-impl MoveKind {
-    fn color(self) -> Color32 {
-        match self {
-            Self::Draw => Color32::from_rgb(116, 187, 252),
-            Self::Travel => WARN,
-            Self::Lift => ACCENT,
-            Self::Lower => Color32::from_rgb(239, 153, 222),
-        }
-    }
-}
-
-struct TraceSegment {
-    from: (Point, f64),
-    to: (Point, f64),
-    kind: MoveKind,
-}
-
-#[cfg(test)]
-fn trace_segments(strokes: &[Stroke], up: f64, down: f64, emit: impl FnMut(TraceSegment)) {
-    trace_segments_with_curves(strokes, &[], up, down, emit);
-}
-
-fn trace_segments_with_curves(
-    strokes: &[Stroke],
-    curves: &[penplot::CurvedTravel],
-    up: f64,
-    down: f64,
-    mut emit: impl FnMut(TraceSegment),
-) {
-    let mut previous = None;
-    let mut curves = curves.iter().peekable();
-    let mut line = |from, to, kind| emit(TraceSegment { from, to, kind });
-    for (index, stroke) in strokes.iter().enumerate() {
-        let Some(&first) = stroke.points.first() else {
-            continue;
-        };
-        if let Some(last) = previous {
-            if let Some(curve) = curves.next_if(|curve| curve.destination_stroke == index) {
-                for points in curve.paper_points.windows(2) {
-                    line((points[0], up), (points[1], up), MoveKind::Travel);
-                }
-            } else {
-                line((last, up), (first, up), MoveKind::Travel);
-            }
-        }
-        line((first, up), (first, down), MoveKind::Lower);
-        let mut last = first;
-        for &next in &stroke.points[1..] {
-            line((last, down), (next, down), MoveKind::Draw);
-            last = next;
-        }
-        if stroke.closed && last != first {
-            line((last, down), (first, down), MoveKind::Draw);
-            last = first;
-        }
-        line((last, down), (last, up), MoveKind::Lift);
-        previous = Some(last);
-    }
-}
-
 fn projected_min(layers: &[Layer], scale: f64, sin: f64, cos: f64) -> Option<Point> {
     projected_bounds(layers, scale, sin, cos)
         .map(|(lo, _)| lo)
@@ -3004,52 +2682,8 @@ mod tests {
             draw_frame(&mut app);
         }
         app.switch_workspace(Workspace::Edit);
-        app.isometric = true;
+        app.inspect_gcode(false);
         draw_frame(&mut app);
-    }
-
-    #[test]
-    fn isometric_projection_separates_bed_axes_and_raises_z_on_screen() {
-        let map = IsoMap::fit(
-            Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0)),
-            100.0,
-            100.0,
-            5.0,
-            2.0,
-            3.0,
-        )
-        .unwrap();
-        let origin = Point::new(0.0, 0.0);
-        assert!(map.screen(Point::new(10.0, 0.0), 0.0).x > map.screen(origin, 0.0).x);
-        assert!(map.screen(Point::new(0.0, 10.0), 0.0).x < map.screen(origin, 0.0).x);
-        assert!(map.screen(origin, 5.0).y < map.screen(origin, 2.0).y);
-    }
-
-    #[test]
-    fn isometric_trace_visualizes_lift_before_travel_and_at_end() {
-        let mut app = Studio::default();
-        app.add_mark(vec![Point::new(10.0, 10.0), Point::new(20.0, 10.0)], false)
-            .unwrap();
-        app.add_mark(vec![Point::new(45.0, 50.0), Point::new(60.0, 50.0)], false)
-            .unwrap();
-        app.rebuild();
-        let mut moves = Vec::new();
-        trace_segments(&app.planned, 6.25, 2.75, |segment| moves.push(segment));
-        assert_eq!(
-            moves.iter().map(|s| s.kind).collect::<Vec<_>>(),
-            [
-                MoveKind::Lower,
-                MoveKind::Draw,
-                MoveKind::Lift,
-                MoveKind::Travel,
-                MoveKind::Lower,
-                MoveKind::Draw,
-                MoveKind::Lift,
-            ]
-        );
-        assert_eq!((moves[2].from.1, moves[2].to.1), (2.75, 6.25));
-        assert_eq!((moves[3].from.1, moves[3].to.1), (6.25, 6.25));
-        assert_eq!(moves.last().unwrap().to.1, 6.25);
     }
 
     #[test]
@@ -3580,13 +3214,13 @@ mod tests {
         let air = app.generate_commands(true).unwrap();
         let curve = &plot.curved_travel[0];
         assert_eq!(curve.paper_points, air.curved_travel[0].paper_points);
-        let mut points = Vec::new();
-        trace_segments_with_curves(&app.planned, &plot.curved_travel, 5.0, 2.0, |segment| {
-            if segment.kind == MoveKind::Travel {
-                assert_eq!((segment.from.1, segment.to.1), (5.0, 5.0));
-                points.push((segment.from.0, segment.to.0));
-            }
-        });
+        let sim = export_preview::Simulation::from_commands(&plot.gcode, &app.profile, false);
+        let points: Vec<_> = sim
+            .moves
+            .iter()
+            .filter(|m| m.kind == export_preview::Kind::Travel)
+            .map(|m| (Point::new(m.from.x, m.from.y), Point::new(m.to.x, m.to.y)))
+            .collect();
         assert_eq!(
             points,
             curve

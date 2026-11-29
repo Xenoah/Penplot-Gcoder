@@ -48,6 +48,9 @@ fn dock_widths(width: f32) -> (f32, f32) {
 impl Studio {
     pub(super) fn switch_workspace(&mut self, workspace: Workspace) {
         if self.workspace != workspace {
+            if let Some(inspection) = &mut self.export_inspection {
+                inspection.pause();
+            }
             self.workspace = workspace;
             // A pointer gesture cannot continue in a different work surface.
             // Neither committed geometry nor its history/camera is changed.
@@ -182,7 +185,7 @@ impl Studio {
                                 if ui.add_sized([ui.available_width(), 28.0],
                                     egui::Button::selectable(self.tools == tool, tool.label_localized(self.japanese))).clicked() {
                                     self.tools = tool;
-                                    if tool == Tool::Bucket {self.isometric=false; self.grayscale_preview=true;}
+                                    if tool == Tool::Bucket {self.grayscale_preview=true;}
                                     self.draft.clear();
                                     self.placement_drag = None;
                                 }

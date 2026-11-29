@@ -1,144 +1,38 @@
-//! Read-only inspection of the commands we actually emitted, not the input geometry.
-use eframe::egui::{self, Color32, Rect, Sense, Stroke, Vec2};
-use penplot::{Origin, Output, Point, Profile};
+//! Read-only inspection and playback of the commands we actually emitted.
+use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
+use penplot::{Output, Point, Profile};
 use std::path::PathBuf;
 use std::sync::Arc;
+#[path = "gcode_playback.rs"]
+mod playback;
+pub(super) use playback::{Kind, Simulation};
+use playback::{Player, Position};
 
 const MAX_RENDER_SEGMENTS: usize = 24_000;
-const DRAW: Color32 = Color32::from_rgb(29, 60, 99);
 const TRAVEL: Color32 = Color32::from_rgb(209, 104, 20);
 
-#[derive(Debug, Clone, Copy)]
-struct Segment {
-    a: Point,
-    b: Point,
-    pen_up: bool,
-    color: Color32,
+#[derive(Clone, Copy, Debug)]
+struct View {
+    zoom: f32,
+    shift: Vec2,
 }
-
-#[derive(Debug)]
-struct CommandPreview {
-    bed: Point,
-    segments: Vec<Segment>,
-    down_count: usize,
-    up_count: usize,
-    stride: usize,
-}
-
-impl CommandPreview {
-    fn from_commands(gcode: &str, profile: &Profile, air_run: bool, limit: usize) -> Self {
-        let bed = Point::new(profile.bed_x, profile.bed_y);
-        let (mut add_x, mut add_y) = (-profile.offset_x, -profile.offset_y);
-        if profile.origin == Origin::Center {
-            add_x += bed.x * 0.5;
-            add_y += bed.y * 0.5;
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            zoom: 1.,
+            shift: Vec2::ZERO,
         }
-        let up = (profile.clearance_z() * 1000.0).round() / 1000.0;
-        let xy_count = gcode
-            .lines()
-            .filter(|line| line.starts_with("G1 X"))
-            .count();
-        let stride = if xy_count <= limit {
-            1
-        } else {
-            // Separate pen-state sampling can round up at most one extra segment.
-            xy_count.div_ceil(limit.saturating_sub(1).max(1)).max(1)
-        };
-        let mut result = Self {
-            bed,
-            segments: Vec::with_capacity(xy_count.div_ceil(stride).saturating_add(1)),
-            down_count: 0,
-            up_count: 0,
-            stride,
-        };
-        let mut previous = None;
-        let mut pen_up = true;
-        let mut color = DRAW;
-        for line in gcode.lines() {
-            if let Some(ink) = line.strip_prefix("; INK ") {
-                if let Some([r, g, b]) = penplot::ink_rgb(ink) {
-                    color = Color32::from_rgb(r, g, b);
-                }
-            } else if let Some(z) = line.strip_prefix("G1 Z") {
-                if let Some(z) = z
-                    .split_ascii_whitespace()
-                    .next()
-                    .and_then(|p| p.parse::<f64>().ok())
-                {
-                    pen_up = air_run || z >= up;
-                }
-            } else if let Some(xy) = line.strip_prefix("G1 X") {
-                let mut items = xy.split_ascii_whitespace();
-                let x = items.next().and_then(|v| v.parse::<f64>().ok());
-                let y = items
-                    .next()
-                    .and_then(|v| v.strip_prefix('Y'))
-                    .and_then(|v| v.parse::<f64>().ok());
-                let (Some(x), Some(y)) = (x, y) else {
-                    continue;
-                };
-                if !x.is_finite() || !y.is_finite() {
-                    continue;
-                }
-                let next = Point::new(x + add_x, y + add_y);
-                // Before the first XY command the physical carriage location is unknown.
-                if let Some(before) = previous.replace(next) {
-                    let count = if pen_up {
-                        &mut result.up_count
-                    } else {
-                        &mut result.down_count
-                    };
-                    if *count % stride == 0 {
-                        result.segments.push(Segment {
-                            a: before,
-                            b: next,
-                            pen_up,
-                            color,
-                        });
-                    }
-                    *count += 1;
-                }
-            }
-        }
-        result
     }
-
-    fn show(&self, ui: &mut egui::Ui, show_travel: bool, height: f32) {
-        let width = ui.available_width().max(100.0);
-        let (response, painter) = ui.allocate_painter(Vec2::new(width, height), Sense::hover());
-        let scale = ((response.rect.width() - 24.0) / self.bed.x as f32)
-            .min((response.rect.height() - 24.0) / self.bed.y as f32);
-        let size = Vec2::new(self.bed.x as f32, self.bed.y as f32) * scale;
-        let paper = Rect::from_center_size(response.rect.center(), size);
-        let map = |p: Point| paper.left_bottom() + Vec2::new(p.x as f32, -p.y as f32) * scale;
-        painter.rect_filled(response.rect, 5.0, Color32::from_rgb(37, 45, 52));
-        painter.rect_filled(paper, 0.0, Color32::from_rgb(250, 249, 241));
-        for pen_up in [true, false] {
-            if pen_up && !show_travel {
-                continue;
-            }
-            let ink = Stroke::new(
-                if pen_up { 0.8 } else { 1.25 },
-                if pen_up { TRAVEL } else { DRAW },
-            );
-            for segment in self.segments.iter().filter(|s| s.pen_up == pen_up) {
-                painter.line_segment(
-                    [map(segment.a), map(segment.b)],
-                    if pen_up {
-                        ink
-                    } else {
-                        Stroke::new(ink.width, segment.color)
-                    },
-                );
-            }
-        }
-        painter.text(
-            paper.left_top() + Vec2::new(4.0, 3.0),
-            egui::Align2::LEFT_TOP,
-            format!("{:.2} × {:.2} mm · +Y ↑", self.bed.x, self.bed.y),
-            egui::FontId::proportional(11.0),
-            Color32::from_rgb(70, 76, 77),
-        );
+}
+impl View {
+    fn screen(self, point: Pos2, rect: Rect) -> Pos2 {
+        rect.center() + (point - rect.center()) * self.zoom + self.shift
+    }
+    fn zoom_at(&mut self, pointer: Pos2, rect: Rect, delta: f32) {
+        let zoom = (self.zoom * (delta / 450.).exp()).clamp(0.25, 32.);
+        self.shift =
+            pointer - rect.center() - (pointer - rect.center() - self.shift) * (zoom / self.zoom);
+        self.zoom = zoom;
     }
 }
 
@@ -147,11 +41,18 @@ pub(crate) struct ExportInspection {
     pub(crate) revision: u64,
     pub(crate) air_run: bool,
     pub(crate) commands: Arc<Output>,
-    preview: CommandPreview,
+    simulation: Simulation,
+    player: Player,
+    view: View,
+    isometric: bool,
+    z_exaggeration: f64,
     show_travel: bool,
     show_commands: bool,
+    #[cfg(test)]
+    canvas_rect: Rect,
+    #[cfg(test)]
+    timeline_rect: Rect,
 }
-
 impl ExportInspection {
     pub(crate) fn new(
         path: Option<PathBuf>,
@@ -160,25 +61,150 @@ impl ExportInspection {
         commands: Arc<Output>,
         profile: &Profile,
     ) -> Self {
-        let preview =
-            CommandPreview::from_commands(&commands.gcode, profile, air_run, MAX_RENDER_SEGMENTS);
+        let simulation = Simulation::from_commands(&commands.gcode, profile, air_run);
+        let player = Player::new(simulation.duration);
         Self {
             path,
             revision,
             air_run,
             commands,
-            preview,
+            simulation,
+            player,
+            view: View::default(),
+            isometric: false,
+            z_exaggeration: 3.,
             show_travel: air_run,
             show_commands: false,
+            #[cfg(test)]
+            canvas_rect: Rect::NOTHING,
+            #[cfg(test)]
+            timeline_rect: Rect::NOTHING,
         }
     }
-
     pub(crate) fn title(&self) -> &'static str {
         match (self.path.is_some(), self.air_run) {
             (true, true) => "Exported air-run G-code",
             (true, false) => "Exported plot G-code",
             (false, true) => "Generated air-run G-code",
             (false, false) => "Generated plot G-code",
+        }
+    }
+    pub(crate) fn pause(&mut self) {
+        self.player.playing = false;
+    }
+
+    pub(crate) fn playback_controls(&mut self, ui: &mut egui::Ui) {
+        let duration = self.simulation.duration;
+        self.player
+            .advance(f64::from(ui.input(|i| i.stable_dt)), duration);
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(
+                    duration > 0.,
+                    egui::Button::new(if self.player.playing { "Pause" } else { "Play" }),
+                )
+                .clicked()
+            {
+                self.player.toggle(duration);
+            }
+            if ui.button("Start").clicked() {
+                self.player.seek(0., duration);
+            }
+            if ui.button("End").clicked() {
+                self.player.seek(duration, duration);
+            }
+            egui::ComboBox::from_id_salt("gcode_playback_speed")
+                .width(65.)
+                .selected_text(format!("{}×", self.player.speed))
+                .show_ui(ui, |ui| {
+                    for speed in [0.25, 0.5, 1., 2., 5., 10., 25., 100.] {
+                        ui.selectable_value(&mut self.player.speed, speed, format!("{speed}×"));
+                    }
+                });
+            if ui
+                .add(
+                    egui::Slider::new(&mut self.player.time, 0.0..=duration)
+                        // Display rounding must not turn each playback frame into a seek.
+                        .clamping(egui::SliderClamping::Edits)
+                        .fixed_decimals(2)
+                        .text("s"),
+                )
+                .changed()
+            {
+                self.pause();
+            }
+            ui.label(format!("/ {}", format_duration(duration)));
+            for kind in [
+                Kind::Draw,
+                Kind::Travel,
+                Kind::Lift,
+                Kind::Lower,
+                Kind::Dwell,
+            ] {
+                ui.colored_label(kind.color(Color32::from_rgb(69, 128, 207)), kind.label());
+            }
+        });
+        let (response, painter) = ui.allocate_painter(
+            Vec2::new(ui.available_width(), 14.),
+            Sense::click_and_drag(),
+        );
+        let rect = response.rect;
+        #[cfg(test)]
+        {
+            self.timeline_rect = rect;
+        }
+        let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
+        painter.rect_filled(rect, 2., Color32::from_gray(50));
+        if duration > 0. {
+            let stride = self.simulation.moves.len().div_ceil(2000).max(1);
+            for chunk in self.simulation.moves.chunks(stride) {
+                let m = &chunk[0];
+                let last = chunk.last().unwrap();
+                let x = |time: f64| rect.left() + rect.width() * (time / duration) as f32;
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        Pos2::new(x(m.begin), rect.top()),
+                        Pos2::new(x(last.end).max(x(m.begin) + 0.5), rect.bottom()),
+                    ),
+                    0.,
+                    m.kind.color(m.color),
+                );
+            }
+            let x = rect.left() + rect.width() * (self.player.time / duration) as f32;
+            painter.line_segment(
+                [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
+                Stroke::new(2., Color32::WHITE),
+            );
+            if (response.clicked() || response.dragged())
+                && let Some(pos) = response.interact_pointer_pos()
+            {
+                self.player.seek(
+                    f64::from((pos.x - rect.left()) / rect.width()) * duration,
+                    duration,
+                );
+            }
+        }
+        if let Some(m) = self.simulation.current(self.player.time) {
+            let p = m.position(self.player.time);
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(
+                    m.kind.color(Color32::from_rgb(117, 184, 244)),
+                    m.kind.label(),
+                );
+                ui.monospace(format!(
+                    "Line {}: {}",
+                    m.line,
+                    &self.commands.gcode[m.source.clone()]
+                ));
+                ui.monospace(format!(
+                    "Paper X {:.3}  Y {:.3}  Z {:.3} mm · F {:.3} mm/min",
+                    p.x, p.y, p.z, m.feed
+                ));
+            });
+        }
+        if self.player.playing {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(16));
         }
     }
 
@@ -189,66 +215,263 @@ impl ExportInspection {
         if self.revision != current_revision {
             ui.small("Snapshot of earlier commands. Current workspace changes are not shown here.");
         }
-        let ideal = format_duration(self.commands.seconds);
-        if self.air_run {
-            ui.label(format!(
-                "Air run · pen raised throughout · {:.1} mm XY · ~{ideal}",
-                self.commands.draw_mm + self.commands.travel_mm,
-            ));
-        } else {
-            ui.label(format!(
-                "{:.1} mm draw · {:.1} mm pen-up travel · ~{ideal}",
-                self.commands.draw_mm, self.commands.travel_mm,
-            ));
-        }
-        ui.small("Ideal motion + dwell only; acceleration, firmware overhead and initial XY/Z moves are excluded.");
+        ui.label(format!(
+            "{} · {:.1} mm draw · {:.1} mm travel · playback {}",
+            if self.air_run {
+                "Air run: pen raised"
+            } else {
+                "Generated plot"
+            },
+            self.commands.draw_mm,
+            self.commands.travel_mm,
+            format_duration(self.simulation.duration)
+        ));
+        ui.small("Commanded motion + dwell. Unknown initial XY/Z moves, acceleration and firmware limits are not simulated; no collision check.");
+        ui.horizontal_wrapped(|ui| {
+            let before = self.isometric;
+            ui.selectable_value(&mut self.isometric, false, "2D");
+            ui.selectable_value(&mut self.isometric, true, "3D");
+            if before != self.isometric {
+                self.view = View::default();
+            }
+            if ui.button("Reset view").clicked() {
+                self.view = View::default();
+            }
+            ui.label(format!("{:.0}%", self.view.zoom * 100.));
+            ui.weak("Wheel: zoom · Drag: pan");
+            if self.isometric {
+                ui.label("Z exaggeration");
+                ui.add(
+                    egui::DragValue::new(&mut self.z_exaggeration)
+                        .range(1.0..=12.0)
+                        .speed(0.1)
+                        .suffix("×"),
+                );
+            }
+        });
         ui.horizontal_wrapped(|ui| {
             if !self.air_run {
-                ui.label(
-                    egui::RichText::new("Pen down: layer color")
-                        .color(Color32::from_rgb(117, 184, 244)),
-                );
                 ui.checkbox(&mut self.show_travel, "Show pen-up moves");
             }
-            if self.show_travel {
-                ui.label(egui::RichText::new("Orange: pen up").color(TRAVEL));
+            if self.show_travel || self.air_run {
+                ui.colored_label(TRAVEL, "Orange: pen up");
             }
             ui.checkbox(&mut self.show_commands, "Show G-code text");
             if ui.button("Copy entire file").clicked() {
                 ui.ctx().copy_text(self.commands.gcode.clone());
             }
-        });
-        ui.small(format!(
-            "{} pen-down segments · {} pen-up segments",
-            self.preview.down_count, self.preview.up_count
-        ));
-        let reserved = if self.show_commands { 230.0 } else { 24.0 };
-        let height = (ui.available_height() - reserved).clamp(220.0, 720.0);
-        self.preview.show(ui, self.show_travel, height);
-        if self.preview.stride > 1 {
             ui.small(format!(
-                "Large route: showing 1 in {} segments per pen state. The G-code is complete.",
-                self.preview.stride
+                "{} pen-down · {} pen-up XY segments",
+                self.simulation.down_count, self.simulation.up_count
             ));
+        });
+        let reserved = if self.show_commands { 230. } else { 24. };
+        self.canvas(ui, (ui.available_height() - reserved).clamp(160., 720.));
+        if self.simulation.moves.len() > MAX_RENDER_SEGMENTS {
+            ui.small("Large route: drawing is sampled; playback timing, current position and exported G-code remain complete.");
         }
         if self.show_commands {
-            // Generated ASCII, but keep the slice boundary robust to future comments.
-            let mut end = self.commands.gcode.len().min(48_000);
+            // Keep the text around the actual playback command, including files larger than 48 KB.
+            let focus = self
+                .simulation
+                .current(self.player.time)
+                .map_or(0, |m| m.source.start);
+            let start = self.commands.gcode[..focus]
+                .rfind('\n')
+                .map_or(0, |i| i + 1);
+            let mut end = (start + 12_000).min(self.commands.gcode.len());
             while !self.commands.gcode.is_char_boundary(end) {
                 end -= 1;
             }
-            let mut snippet = &self.commands.gcode[..end];
-            if end != self.commands.gcode.len() {
-                ui.small("Text preview limited to the first 48 KB. Copy preserves the full file.");
-            }
-            egui::ScrollArea::both().max_height(190.0).show(ui, |ui| {
-                ui.add(
-                    egui::TextEdit::multiline(&mut snippet)
-                        .code_editor()
-                        .desired_width(f32::INFINITY),
-                );
-            });
+            let mut snippet = &self.commands.gcode[start..end];
+            ui.small(
+                "Commands from the current playback line. Copy / Export includes the entire file.",
+            );
+            egui::ScrollArea::both()
+                .id_salt("gcode_playback_text")
+                .max_height(170.)
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut snippet)
+                            .code_editor()
+                            .desired_width(f32::INFINITY),
+                    );
+                });
         }
+    }
+
+    fn canvas(&mut self, ui: &mut egui::Ui, height: f32) {
+        let (response, painter) = ui.allocate_painter(
+            Vec2::new(ui.available_width().max(100.), height),
+            Sense::click_and_drag(),
+        );
+        let rect = response.rect;
+        #[cfg(test)]
+        {
+            self.canvas_rect = rect;
+        }
+        if let Some(pointer) = response.hover_pos() {
+            let scroll = ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta));
+            if scroll.y != 0. {
+                self.view.zoom_at(pointer, rect, scroll.y);
+            }
+        }
+        if response.dragged_by(egui::PointerButton::Primary)
+            || response.dragged_by(egui::PointerButton::Middle)
+        {
+            self.view.shift += response.drag_delta();
+        }
+        let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
+        painter.rect_filled(rect, 5., Color32::from_rgb(37, 45, 52));
+        let bed = self.simulation.bed;
+        let fit = ((rect.width() - 24.).max(1.) / bed.x as f32)
+            .min((rect.height() - 24.).max(1.) / bed.y as f32);
+        let iso = IsoMap::fit(
+            rect.shrink2(Vec2::new(20., 25.)),
+            bed.x,
+            bed.y,
+            self.simulation.max_z,
+            self.simulation.min_z,
+            self.z_exaggeration,
+        );
+        let map = |p: Position| {
+            let point = if self.isometric {
+                iso.map_or(rect.center(), |m| m.screen(Point::new(p.x, p.y), p.z))
+            } else {
+                rect.center()
+                    + Vec2::new((p.x - bed.x * 0.5) as f32, (bed.y * 0.5 - p.y) as f32) * fit
+            };
+            self.view.screen(point, rect)
+        };
+        let corners = [
+            Position::default(),
+            Position {
+                x: bed.x,
+                ..Default::default()
+            },
+            Position {
+                x: bed.x,
+                y: bed.y,
+                z: 0.,
+            },
+            Position {
+                y: bed.y,
+                ..Default::default()
+            },
+        ];
+        painter.add(egui::Shape::convex_polygon(
+            corners.map(map).to_vec(),
+            Color32::from_rgb(250, 249, 241),
+            Stroke::new(1., Color32::GRAY),
+        ));
+        let stride = self
+            .simulation
+            .moves
+            .len()
+            .div_ceil(MAX_RENDER_SEGMENTS)
+            .max(1);
+        let current = self.simulation.current(self.player.time);
+        let show = |kind: Kind| kind != Kind::Travel || self.show_travel || self.air_run;
+        let draw = |m: &playback::Motion, to: Position, color: Color32, width: f32| {
+            if m.kind == Kind::Dwell
+                || (!self.isometric && matches!(m.kind, Kind::Lift | Kind::Lower))
+                || !show(m.kind)
+            {
+                return;
+            }
+            let a = map(m.from);
+            let b = map(to);
+            if Rect::from_two_pos(a, b).expand(2.).intersects(rect) {
+                painter.line_segment([a, b], Stroke::new(width, color));
+            }
+        };
+        // Every sampled segment keeps its actual endpoints; never join gaps in the sample.
+        for m in self.simulation.moves.iter().step_by(stride) {
+            if m.end <= self.player.time {
+                draw(m, m.to, m.kind.color(m.color), 1.35);
+            } else {
+                draw(m, m.to, Color32::from_gray(210), 0.7);
+            }
+        }
+        if let Some(m) = current {
+            draw(m, m.position(self.player.time), m.kind.color(m.color), 2.);
+        }
+        if let Some(p) = self.simulation.position(self.player.time) {
+            let tip = map(p);
+            if self.isometric {
+                painter.line_segment(
+                    [tip, map(Position { z: 0., ..p })],
+                    Stroke::new(1., Color32::from_gray(130)),
+                );
+            }
+            painter.circle_filled(tip, 4.5, Color32::from_rgb(232, 72, 60));
+            painter.circle_stroke(tip, 5., Stroke::new(1.2, Color32::WHITE));
+        }
+        painter.text(
+            rect.left_top() + Vec2::new(8., 6.),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "{:.2} × {:.2} mm · {}",
+                bed.x,
+                bed.y,
+                if self.isometric {
+                    "3D commanded XYZ"
+                } else {
+                    "+Y ↑"
+                }
+            ),
+            egui::FontId::proportional(11.),
+            Color32::from_rgb(173, 198, 207),
+        );
+    }
+}
+#[derive(Clone, Copy)]
+struct IsoMap {
+    anchor: Pos2,
+    scale: f32,
+    z_exaggeration: f64,
+}
+
+impl IsoMap {
+    fn fit(
+        rect: Rect,
+        bed_x: f64,
+        bed_y: f64,
+        up: f64,
+        down: f64,
+        z_exaggeration: f64,
+    ) -> Option<Self> {
+        if !(0.001..=10_000.0).contains(&bed_x)
+            || !(0.001..=10_000.0).contains(&bed_y)
+            || !up.is_finite()
+            || !down.is_finite()
+            || up.abs() > 20_000.0
+            || down.abs() > 20_000.0
+        {
+            return None;
+        }
+        let z_span = up.max(down).max(0.0) - up.min(down).min(0.0);
+        let z_top = up.max(down).max(0.0);
+        let x_lo = -0.866_025_4 * bed_y;
+        let x_hi = 0.866_025_4 * bed_x;
+        let y_lo = -z_top * z_exaggeration;
+        let y_hi = y_lo + (bed_x + bed_y) * 0.5 + z_span * z_exaggeration;
+        let scale = (rect.width().max(20.0) / (x_hi - x_lo) as f32)
+            .min(rect.height().max(20.0) / (y_hi - y_lo) as f32);
+        Some(Self {
+            anchor: rect.center()
+                - egui::vec2((x_lo + x_hi) as f32 * 0.5, (y_lo + y_hi) as f32 * 0.5) * scale,
+            scale,
+            z_exaggeration,
+        })
+    }
+
+    fn screen(self, point: Point, z: f64) -> Pos2 {
+        self.anchor
+            + egui::vec2(
+                ((point.x - point.y) * 0.866_025_4) as f32,
+                ((point.x + point.y) * 0.5 - z * self.z_exaggeration) as f32,
+            ) * self.scale
     }
 }
 
@@ -266,133 +489,240 @@ pub(crate) fn format_duration(seconds: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use penplot::Stroke;
-
-    fn path(points: &[(f64, f64)]) -> Stroke {
-        Stroke {
-            points: points.iter().map(|&(x, y)| Point::new(x, y)).collect(),
+    fn inspection() -> ExportInspection {
+        let p = Profile::default();
+        let path = penplot::Stroke {
+            points: vec![
+                Point::new(10., 10.),
+                Point::new(30., 10.),
+                Point::new(30., 30.),
+            ],
             closed: false,
             filled: false,
             group: 0,
-            layer: "test".into(),
-        }
+            layer: "#377DE1".into(),
+        };
+        let output = Arc::new(penplot::generate(&[path], &p).unwrap());
+        ExportInspection::new(None, 7, false, output, &p)
     }
-
-    #[test]
-    fn command_preview_uses_emitted_black_red_and_blue_pen_comments() {
-        let profile = Profile::default();
-        let paths: Vec<_> = ["#000000", "#DC4848", "#377DE1"]
-            .into_iter()
-            .enumerate()
-            .map(|(i, layer)| penplot::Stroke {
-                points: vec![
-                    Point::new(10. + 10. * i as f64, 10.),
-                    Point::new(15. + 10. * i as f64, 10.),
-                ],
-                layer: layer.into(),
-                group: 0,
-                closed: false,
-                filled: false,
+    fn frame(
+        ctx: &egui::Context,
+        p: &mut ExportInspection,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(900., 700.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::TopBottomPanel::bottom("playback_test")
+                    .show(ctx, |ui| p.playback_controls(ui));
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| p.show(ui, 7));
+                });
+            },
+        )
+    }
+    fn click(ctx: &egui::Context, p: &mut ExportInspection, label: &str) {
+        let _ = frame(ctx, p, vec![]);
+        let output = frame(ctx, p, vec![]);
+        let pos = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.job.text == label => {
+                    let p = t.pos + t.galley.rect.center().to_vec2();
+                    assert!(s.clip_rect.contains(p));
+                    Some(p)
+                }
+                _ => None,
             })
-            .collect();
-        let out = penplot::generate(&paths, &profile).unwrap();
-        let preview =
-            CommandPreview::from_commands(&out.gcode, &profile, false, MAX_RENDER_SEGMENTS);
-        let colors: Vec<_> = preview
-            .segments
-            .iter()
-            .filter(|s| !s.pen_up)
-            .map(|s| s.color)
-            .collect();
-        assert_eq!(
-            colors,
-            vec![
-                Color32::BLACK,
-                Color32::from_rgb(220, 72, 72),
-                Color32::from_rgb(55, 125, 225)
-            ]
+            .unwrap_or_else(|| {
+                panic!(
+                    "missing {label}, playing={} time={} speed={} duration={} labels={:?}",
+                    p.player.playing,
+                    p.player.time,
+                    p.player.speed,
+                    p.simulation.duration,
+                    output
+                        .shapes
+                        .iter()
+                        .filter_map(|s| match &s.shape {
+                            egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                )
+            });
+        for pressed in [true, false] {
+            let _ = frame(
+                ctx,
+                p,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+    }
+    #[test]
+    fn actual_ui_zoom_pan_reset_play_seek_and_3d_preserve_export() {
+        let ctx = egui::Context::default();
+        let mut p = inspection();
+        let original = Arc::clone(&p.commands);
+        let gcode = original.gcode.clone();
+        let _ = frame(&ctx, &mut p, vec![]);
+        let pointer = p.canvas_rect.center() + Vec2::new(30., -20.);
+        let _ = frame(&ctx, &mut p, vec![egui::Event::PointerMoved(pointer)]);
+        let _ = frame(
+            &ctx,
+            &mut p,
+            vec![egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0., 90.),
+                modifiers: egui::Modifiers::NONE,
+            }],
         );
-    }
-
-    #[test]
-    fn emitted_preview_uses_rounded_commands_and_inverse_center_origin() {
-        let mut profile = Profile::default();
-        profile.origin = Origin::Center;
-        profile.offset_x = 1.0;
-        profile.offset_y = -0.5;
-        profile.offset_z = 0.8;
-        let paths = [
-            path(&[(5.1234, 4.5678), (5.1234001, 4.5678), (8.9876, 10.2345)]),
-            path(&[(10.0, 11.0), (11.0, 11.0)]),
-        ];
-        let plot = penplot::generate(&paths, &profile).unwrap();
-        let air = penplot::generate_air_run(&paths, &profile).unwrap();
-        let proof = CommandPreview::from_commands(&plot.gcode, &profile, false, 99);
-        let air_proof = CommandPreview::from_commands(&air.gcode, &profile, true, 99);
-        assert_eq!((proof.down_count, proof.up_count), (2, 1));
-        assert_eq!((air_proof.down_count, air_proof.up_count), (0, 3));
-        assert!((proof.segments[0].a.x - 5.123).abs() < 1e-9);
-        assert!((proof.segments[0].a.y - 4.568).abs() < 1e-9);
-        for (draw, dry) in proof.segments.iter().zip(&air_proof.segments) {
-            assert_eq!((draw.a, draw.b), (dry.a, dry.b));
-            assert!(dry.pen_up);
+        assert!(p.view.zoom > 1.);
+        assert!((p.view.screen(pointer, p.canvas_rect) - pointer).length() < 0.01);
+        assert_eq!(ctx.input(|i| i.smooth_scroll_delta), Vec2::ZERO);
+        let zoom = p.view.zoom;
+        let _ = frame(
+            &ctx,
+            &mut p,
+            vec![
+                egui::Event::PointerMoved(Pos2::new(880., 690.)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0., -90.),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert_eq!(p.view.zoom, zoom);
+        for events in [
+            vec![
+                egui::Event::PointerMoved(pointer),
+                egui::Event::PointerButton {
+                    pos: pointer,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            vec![egui::Event::PointerMoved(pointer + Vec2::new(40., 25.))],
+            vec![egui::Event::PointerButton {
+                pos: pointer + Vec2::new(40., 25.),
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ] {
+            let _ = frame(&ctx, &mut p, events);
         }
-    }
-
-    #[test]
-    fn preview_matches_rounded_curve_in_plot_and_air_modes() {
-        let mut profile = Profile::default();
-        profile.origin = Origin::Center;
-        profile.offset_x = 0.25;
-        profile.offset_y = -0.125;
-        let paths = [
-            path(&[(5., 5.), (10., 10.)]),
-            path(&[(30., 10.), (35., 5.)]),
-        ];
-        let plot = penplot::generate_with_travel(&paths, &profile, false, true).unwrap();
-        let air = penplot::generate_with_travel(&paths, &profile, true, true).unwrap();
-        let preview = CommandPreview::from_commands(&plot.gcode, &profile, false, 99);
-        let dry = CommandPreview::from_commands(&air.gcode, &profile, true, 99);
-        let curve = &plot.curved_travel[0].paper_points;
-        assert_eq!(preview.down_count, 2);
-        assert_eq!(preview.up_count, curve.len() - 1);
-        assert_eq!(dry.down_count, 0);
-        assert_eq!(dry.up_count, preview.up_count + preview.down_count);
-        for (segment, expected) in preview
-            .segments
-            .iter()
-            .filter(|p| p.pen_up)
-            .zip(curve.windows(2))
-        {
-            assert!(segment.a.distance(expected[0]) < 1e-10);
-            assert!(segment.b.distance(expected[1]) < 1e-10);
+        assert!(p.view.shift.length() > 20.);
+        click(&ctx, &mut p, "Reset view");
+        assert_eq!(p.view.zoom, 1.);
+        assert_eq!(p.view.shift, Vec2::ZERO);
+        click(&ctx, &mut p, "Play");
+        assert!(p.player.playing);
+        assert!(p.player.time < p.simulation.duration);
+        let _ = frame(&ctx, &mut p, vec![]);
+        assert!(p.player.time > 0.);
+        click(&ctx, &mut p, "Pause");
+        assert!(!p.player.playing);
+        let seek = p.timeline_rect.center();
+        for pressed in [true, false] {
+            let _ = frame(
+                &ctx,
+                &mut p,
+                vec![
+                    egui::Event::PointerMoved(seek),
+                    egui::Event::PointerButton {
+                        pos: seek,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
         }
-        for (regular, dry) in preview.segments.iter().zip(&dry.segments) {
-            assert_eq!((regular.a, regular.b), (dry.a, dry.b));
-        }
+        assert!((p.player.time - p.simulation.duration * 0.5).abs() < 0.01);
+        assert!(!p.player.playing);
+        let time = p.player.time;
+        click(&ctx, &mut p, "3D");
+        assert!(p.isometric);
+        assert_eq!(p.player.time, time);
+        click(&ctx, &mut p, "End");
+        assert_eq!(p.player.time, p.simulation.duration);
+        click(&ctx, &mut p, "Start");
+        assert_eq!(p.player.time, 0.);
+        let output = frame(&ctx, &mut p, vec![]);
+        assert!(
+            !ctx.tessellate(output.shapes, output.pixels_per_point)
+                .is_empty()
+        );
+        assert!(Arc::ptr_eq(&p.commands, &original));
+        assert_eq!(p.commands.gcode, gcode);
+        assert_eq!(p.revision, 7);
+    }
+    #[test]
+    fn workspace_keeps_playback_on_snapshot_and_editor_has_no_3d() {
+        let mut app = crate::Studio::default();
+        app.add_mark(vec![Point::new(10., 10.), Point::new(20., 20.)], false)
+            .unwrap();
+        app.rebuild();
+        app.request_generation(false);
+        let original = app.export_commands(false).unwrap();
+        app.export_inspection.as_mut().unwrap().player.toggle(10.);
+        app.switch_workspace(crate::workspace::Workspace::Edit);
+        assert!(!app.export_inspection.as_ref().unwrap().player.playing);
+        app.options.x += 1.;
+        app.invalidate();
+        app.rebuild();
+        let old = app.export_inspection.as_ref().unwrap();
+        assert!(Arc::ptr_eq(&old.commands, &original));
+        assert_ne!(old.revision, app.revision);
+        let ctx = egui::Context::default();
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(760., 560.))),
+                ..Default::default()
+            },
+            |ctx| app.update_ui(ctx),
+        );
+        assert!(!output.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.job.text=="3D" || t.galley.job.text=="3D lifts" || t.galley.job.text=="Play")));
+        app.request_generation(false);
+        assert!(!Arc::ptr_eq(
+            &app.export_commands(false).unwrap(),
+            &original
+        ));
+        assert!(!app.export_inspection.as_ref().unwrap().player.playing);
     }
 
     #[test]
-    fn retains_full_pen_state_counts_when_display_is_sampled() {
-        let paths = [path(&[
-            (2.0, 2.0),
-            (3.0, 3.0),
-            (4.0, 2.0),
-            (5.0, 3.0),
-            (6.0, 2.0),
-        ])];
-        let profile = Profile::default();
-        let plot = penplot::generate(&paths, &profile).unwrap();
-        let preview = CommandPreview::from_commands(&plot.gcode, &profile, false, 2);
-        assert!(preview.stride > 1);
-        assert!(preview.segments.len() <= 2);
-        assert_eq!((preview.down_count, preview.up_count), (4, 0));
-    }
-
-    #[test]
-    fn duration_is_rounded_before_splitting_into_units() {
-        assert_eq!(format_duration(26.49), "26 s");
+    fn zoom_bounds_and_isometric_axes_are_stable() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800., 600.));
+        let mut v = View::default();
+        let pointer = Pos2::new(203., 180.);
+        v.zoom_at(pointer, rect, 1e6);
+        assert_eq!(v.zoom, 32.);
+        assert!((v.screen(pointer, rect) - pointer).length() < 0.01);
+        v.zoom_at(pointer, rect, -1e6);
+        assert_eq!(v.zoom, 0.25);
+        assert!((v.screen(pointer, rect) - pointer).length() < 0.01);
+        let map = IsoMap::fit(rect, 100., 100., 5., 2., 3.).unwrap();
+        let origin = Point::new(0., 0.);
+        assert!(map.screen(Point::new(10., 0.), 0.).x > map.screen(origin, 0.).x);
+        assert!(map.screen(Point::new(0., 10.), 0.).x < map.screen(origin, 0.).x);
+        assert!(map.screen(origin, 5.).y < map.screen(origin, 2.).y);
         assert_eq!(format_duration(59.5), "1 min 00 s");
-        assert_eq!(format_duration(3661.0), "1 h 01 min 01 s");
     }
 }

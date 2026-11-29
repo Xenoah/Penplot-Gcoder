@@ -1,0 +1,420 @@
+//! Playback of this application's emitted absolute millimetre G1/G4 commands.
+//! The unknown initial carriage move is intentionally not assigned a duration.
+use eframe::egui::Color32;
+use penplot::{Origin, Point, Profile};
+use std::ops::Range;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Position {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+impl Position {
+    pub fn lerp(self, end: Self, t: f64) -> Self {
+        Self {
+            x: self.x + (end.x - self.x) * t,
+            y: self.y + (end.y - self.y) * t,
+            z: self.z + (end.z - self.z) * t,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Draw,
+    Travel,
+    Lift,
+    Lower,
+    Dwell,
+}
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Draw => "Draw",
+            Self::Travel => "Travel",
+            Self::Lift => "Lift",
+            Self::Lower => "Lower",
+            Self::Dwell => "Dwell",
+        }
+    }
+    pub fn color(self, ink: Color32) -> Color32 {
+        match self {
+            Self::Draw => ink,
+            Self::Travel => Color32::from_rgb(209, 104, 20),
+            Self::Lift => Color32::from_rgb(62, 184, 160),
+            Self::Lower => Color32::from_rgb(211, 105, 182),
+            Self::Dwell => Color32::from_rgb(184, 151, 54),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Motion {
+    pub from: Position,
+    pub to: Position,
+    pub begin: f64,
+    pub end: f64,
+    pub line: usize,
+    pub source: Range<usize>,
+    pub kind: Kind,
+    pub color: Color32,
+    pub feed: f64,
+}
+impl Motion {
+    pub fn position(&self, time: f64) -> Position {
+        let fraction = if self.end > self.begin {
+            ((time - self.begin) / (self.end - self.begin)).clamp(0., 1.)
+        } else {
+            1.
+        };
+        self.from.lerp(self.to, fraction)
+    }
+}
+
+pub(crate) struct Simulation {
+    pub bed: Point,
+    pub moves: Vec<Motion>,
+    pub duration: f64,
+    pub down_count: usize,
+    pub up_count: usize,
+    pub max_z: f64,
+    pub min_z: f64,
+    pub initial: Option<Position>,
+}
+impl Simulation {
+    pub fn from_commands(gcode: &str, profile: &Profile, air_run: bool) -> Self {
+        let bed = Point::new(profile.bed_x, profile.bed_y);
+        let mut offset = Point::new(-profile.offset_x, -profile.offset_y);
+        if profile.origin == Origin::Center {
+            offset.x += bed.x * 0.5;
+            offset.y += bed.y * 0.5;
+        }
+        let up = (profile.clearance_z() * 1000.).round() / 1000.;
+        let mut result = Self {
+            bed,
+            moves: Vec::new(),
+            duration: 0.,
+            down_count: 0,
+            up_count: 0,
+            max_z: up.max(0.),
+            min_z: up.min(0.),
+            initial: None,
+        };
+        let (mut xy, mut z, mut feed) = (None::<Point>, None::<f64>, 0.);
+        let mut color = Color32::from_rgb(29, 60, 99);
+        let mut start = 0;
+        for (index, raw) in gcode.split_inclusive('\n').enumerate() {
+            let line = raw.trim();
+            let source = start..start + raw.trim_end().len();
+            start += raw.len();
+            if let Some(ink) = line.strip_prefix("; INK ") {
+                if let Some([r, g, b]) = penplot::ink_rgb(ink) {
+                    color = Color32::from_rgb(r, g, b);
+                }
+                continue;
+            }
+            let mut words = line.split_ascii_whitespace();
+            let command = words.next().unwrap_or("");
+            if !matches!(command, "G1" | "G4") {
+                continue;
+            }
+            let mut x = None;
+            let mut y = None;
+            let mut next_z = None;
+            let mut dwell = 0.;
+            for word in words {
+                if word.starts_with(';') {
+                    break;
+                }
+                if word.len() < 2 {
+                    continue;
+                }
+                let Ok(value) = word[1..].parse::<f64>() else {
+                    continue;
+                };
+                if !value.is_finite() {
+                    continue;
+                }
+                match &word[..1] {
+                    "X" => x = Some(value + offset.x),
+                    "Y" => y = Some(value + offset.y),
+                    "Z" => next_z = Some(value),
+                    "F" => feed = value,
+                    "P" => dwell = value.max(0.) / 1000.,
+                    _ => {}
+                }
+            }
+            let before = xy.zip(z).map(|(p, z)| Position { x: p.x, y: p.y, z });
+            if command == "G1" {
+                if let (Some(x), Some(y)) = (x, y) {
+                    xy = Some(Point::new(x, y));
+                }
+                if let Some(value) = next_z {
+                    z = Some(value);
+                    result.max_z = result.max_z.max(value);
+                    result.min_z = result.min_z.min(value);
+                }
+            }
+            let Some(to) = xy.zip(z).map(|(p, z)| Position { x: p.x, y: p.y, z }) else {
+                continue;
+            };
+            result.initial.get_or_insert(to);
+            let Some(from) = before else {
+                continue;
+            };
+            let dx = to.x - from.x;
+            let dy = to.y - from.y;
+            let dz = to.z - from.z;
+            let kind = if command == "G4" {
+                Kind::Dwell
+            } else if next_z.is_some() {
+                if dz < 0. { Kind::Lower } else { Kind::Lift }
+            } else if air_run || to.z >= up {
+                Kind::Travel
+            } else {
+                Kind::Draw
+            };
+            let seconds = if command == "G4" {
+                dwell
+            } else if feed > 0. {
+                (dx * dx + dy * dy + dz * dz).sqrt() * 60. / feed
+            } else {
+                0.
+            };
+            if x.is_some() && y.is_some() {
+                if kind == Kind::Draw {
+                    result.down_count += 1;
+                } else {
+                    result.up_count += 1;
+                }
+            }
+            // No-op Z commands in air-run files do not create fake lifts.
+            if seconds <= 0. {
+                continue;
+            }
+            let end = result.duration + seconds;
+            result.moves.push(Motion {
+                from,
+                to,
+                begin: result.duration,
+                end,
+                line: index + 1,
+                source,
+                kind,
+                color,
+                feed,
+            });
+            result.duration = end;
+        }
+        result
+    }
+    pub fn current(&self, time: f64) -> Option<&Motion> {
+        let index = self.moves.partition_point(|m| m.end <= time);
+        self.moves.get(index).or_else(|| self.moves.last())
+    }
+    pub fn position(&self, time: f64) -> Option<Position> {
+        self.current(time)
+            .map(|m| m.position(time))
+            .or(self.initial)
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Player {
+    pub time: f64,
+    pub playing: bool,
+    pub speed: f64,
+}
+impl Player {
+    pub fn new(duration: f64) -> Self {
+        Self {
+            time: duration,
+            playing: false,
+            speed: 1.,
+        }
+    }
+    pub fn toggle(&mut self, duration: f64) {
+        if !self.playing && self.time >= duration {
+            self.time = 0.;
+        }
+        self.playing = !self.playing && duration > 0.;
+    }
+    pub fn seek(&mut self, time: f64, duration: f64) {
+        self.time = time.clamp(0., duration);
+        self.playing = false;
+    }
+    pub fn advance(&mut self, dt: f64, duration: f64) {
+        if self.playing {
+            self.time = (self.time + dt.clamp(0., 0.1) * self.speed).min(duration);
+            if self.time >= duration {
+                self.playing = false;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn stroke(points: &[(f64, f64)], layer: &str) -> penplot::Stroke {
+        penplot::Stroke {
+            points: points.iter().map(|&(x, y)| Point::new(x, y)).collect(),
+            closed: false,
+            filled: false,
+            group: 0,
+            layer: layer.into(),
+        }
+    }
+    fn near(a: f64, b: f64) {
+        assert!((a - b).abs() < 1e-8, "{a} != {b}");
+    }
+
+    #[test]
+    fn emitted_commands_drive_xyz_feed_dwell_and_source_line() {
+        let gcode = "; initial position unknown\nG21\nG90\nG1 Z5.000 F120.000\nG1 X10.000 Y20.000 F1200.000\nG1 Z2.000 F120.000\nG4 P200\nG1 X20.000 Y20.000 F600.000\nG4 P300\nG1 Z5.000 F120.000\nG1 X30.000 Y20.000 F1200.000\n";
+        let s = Simulation::from_commands(gcode, &Profile::default(), false);
+        assert_eq!(
+            s.moves.iter().map(|m| m.kind).collect::<Vec<_>>(),
+            [
+                Kind::Lower,
+                Kind::Dwell,
+                Kind::Draw,
+                Kind::Dwell,
+                Kind::Lift,
+                Kind::Travel
+            ]
+        );
+        near(s.duration, 5.);
+        let p = s.position(0.75).unwrap();
+        near(p.z, 3.5);
+        near(p.x, 10.);
+        let p = s.position(2.2).unwrap();
+        near(p.x, 15.);
+        near(p.y, 20.);
+        near(p.z, 2.);
+        assert_eq!(s.current(1.6).unwrap().kind, Kind::Dwell);
+        let m = s.current(2.2).unwrap();
+        assert_eq!(m.line, 8);
+        assert_eq!(&gcode[m.source.clone()], "G1 X20.000 Y20.000 F600.000");
+        near(s.position(s.duration).unwrap().x, 30.);
+        near(s.position(s.duration).unwrap().z, 5.);
+        assert_eq!((s.down_count, s.up_count), (1, 1));
+    }
+
+    #[test]
+    fn generated_center_offsets_colors_curves_and_air_run_match_commands() {
+        let mut profile = Profile::default();
+        profile.origin = Origin::Center;
+        profile.offset_x = 0.25;
+        profile.offset_y = -0.125;
+        profile.offset_z = 0.8;
+        profile.touchdown_delay = 31;
+        profile.liftup_delay = 25;
+        let paths = [
+            stroke(&[(5.1234, 5.), (10., 10.)], "#000000"),
+            stroke(&[(30., 10.), (35., 5.)], "#DC4848"),
+            stroke(&[(40., 5.), (45., 10.)], "#377DE1"),
+        ];
+        let plot = penplot::generate_with_travel(&paths, &profile, false, true).unwrap();
+        let air = penplot::generate_with_travel(&paths, &profile, true, true).unwrap();
+        let s = Simulation::from_commands(&plot.gcode, &profile, false);
+        let a = Simulation::from_commands(&air.gcode, &profile, true);
+        assert_eq!(
+            s.moves
+                .iter()
+                .filter(|m| m.kind == Kind::Draw)
+                .map(|m| m.color)
+                .collect::<Vec<_>>(),
+            [
+                Color32::BLACK,
+                Color32::from_rgb(220, 72, 72),
+                Color32::from_rgb(55, 125, 225)
+            ]
+        );
+        near(
+            s.moves
+                .iter()
+                .find(|m| m.kind == Kind::Draw)
+                .unwrap()
+                .from
+                .x,
+            5.123,
+        );
+        assert_eq!(s.down_count, 3);
+        assert_eq!(a.down_count, 0);
+        assert!(
+            !a.moves
+                .iter()
+                .any(|m| matches!(m.kind, Kind::Lift | Kind::Lower | Kind::Draw))
+        );
+        let xy = |s: &Simulation| {
+            s.moves
+                .iter()
+                .filter(|m| matches!(m.kind, Kind::Draw | Kind::Travel))
+                .map(|m| ((m.from.x, m.from.y), (m.to.x, m.to.y)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(xy(&s), xy(&a));
+        for p in &plot.curved_travel[0].paper_points {
+            assert!(
+                s.moves.iter().any(|m| m.kind == Kind::Travel
+                    && (m.to.x - p.x).abs() < 1e-8
+                    && (m.to.y - p.y).abs() < 1e-8)
+                    || s.moves
+                        .iter()
+                        .any(|m| (m.from.x - p.x).abs() < 1e-8 && (m.from.y - p.y).abs() < 1e-8)
+            );
+        }
+        assert!((s.duration - plot.seconds).abs() < 0.001);
+        assert!((a.duration - air.seconds).abs() < 0.001);
+        for m in &s.moves {
+            assert_eq!(
+                &plot.gcode[m.source.clone()],
+                plot.gcode.lines().nth(m.line - 1).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn full_large_route_is_seekable_without_sampling_time_or_position() {
+        let mut g = String::from("G21\nG90\nG1 Z5 F120\nG1 X0 Y0 F600\nG1 Z2 F120\n");
+        for i in 1..=30001 {
+            g.push_str(&format!("G1 X{} Y0 F600\n", i as f64 / 1000.));
+        }
+        let s = Simulation::from_commands(&g, &Profile::default(), false);
+        assert_eq!(s.down_count, 30001);
+        assert_eq!(s.moves.len(), 30002);
+        let m = &s.moves[25000];
+        let t = (m.begin + m.end) * 0.5;
+        near(s.position(t).unwrap().x, (m.from.x + m.to.x) * 0.5);
+        assert_eq!(s.current(t).unwrap().line, m.line);
+        near(s.duration, 1.5 + 3.0001);
+    }
+
+    #[test]
+    fn playback_pause_seek_speed_and_end_do_not_skip_time() {
+        let mut p = Player::new(2.);
+        p.toggle(2.);
+        assert_eq!(p.time, 0.);
+        p.advance(0.05, 2.);
+        near(p.time, 0.05);
+        p.speed = 2.;
+        p.advance(0.05, 2.);
+        near(p.time, 0.15);
+        p.toggle(2.);
+        p.advance(0.1, 2.);
+        near(p.time, 0.15);
+        p.seek(1.9, 2.);
+        assert!(!p.playing);
+        p.toggle(2.);
+        p.advance(0.1, 2.);
+        near(p.time, 2.);
+        assert!(!p.playing);
+        p.toggle(2.);
+        near(p.time, 0.);
+        p.seek(-1., 2.);
+        near(p.time, 0.);
+    }
+}
