@@ -2,7 +2,25 @@
 
 SVG・DXF・画像を読み込み、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
-## ダウンロード（v0.13.1）
+## ダウンロード（v0.14.0）
+
+[Windows x64 ZIP v0.14.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.14.0/Penplot-Gcoder-v0.14.0-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.14.0) ／ [文字の操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/bd35d411837c9bea87cb9b40161584398bf77ed7/docs/TEXT-WRITING.ja.md)
+
+**文字の接点でペンを上げずに続けて描く機能を追加しました。** PATH PLANNING の **Continuous text strokes** をオンにし、**Generate G-code → Preview → Export** と進めます。保存済みの一本線文字に、元フォントなしで適用できます。新規文書ではオン、旧プロジェクトは従来動作を保持してオフで開きます。
+
+同梱例のペン下げは **80回 → 27回**。輪は接点から回り、分岐の戻りは元の線上に限定します。濁点など離れた部分は上げます。同じ線を戻ると濃くなる場合があり、正確な手書きの筆順は保証しません。
+
+## v0.14.0 の実画面
+
+同じLinux実アプリ・同じ文書で、切り替え前後にG-codeを生成した実画面です。オレンジはペン上げ中の移動です。
+
+![連続描画オフ：80経路、79区間のペン上げ移動](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/bd35d411837c9bea87cb9b40161584398bf77ed7/docs/screenshots/studio-v0.14.0-before.png)
+
+![連続描画オン：27経路、26区間のペン上げ移動](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/bd35d411837c9bea87cb9b40161584398bf77ed7/docs/screenshots/studio-v0.14.0-continuous.png)
+
+全機能161件・GUIなし97件の回帰テストを実施。Linux実GUIで切替・再生成・プレビュー、CLIで実ファイル出力を確認。Linux保存ダイアログの完了、Windows実操作・IME入力、実機描画・彫刻精度は未確認です。
+
+## 旧版のダウンロード（v0.13.1）
 
 [Windows x64 ZIP v0.13.1](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.13.1/Penplot-Gcoder-v0.13.1-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.13.1) ／ [文字の操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/9c2a311ef1851c36dd3f0d1da6977fdf2bed5fe4/docs/TEXT-WRITING.ja.md)
 
