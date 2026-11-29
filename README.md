@@ -14,7 +14,19 @@ SVG・DXF・画像を読み込み、3D プリンター用のペン描画経路�
 
 [同一コミットのWindows/Linux CI](https://github.com/Xenoah/Penplot-Gcoder/actions/runs/46270234763)で全機能164件・GUIなし97件、fmt・Clippy・releaseビルドを検証。Windowsの実GUIでも2D/3D再生・ズーム・シーク・G-code保存を確認しました。実機は未操作です。
 
-実画面は確認済みですが、PNG保存に使うPaintのPC側アプリ操作許可が保留中のため、v0.16.0のスクリーンショットファイルは添付できていません。以下の画像は旧版の実画面です。
+### v0.16.0 の Linux 実画面
+
+公開タグ `v0.16.0`（`bf6620a6b1de0d3b761c085a9c53c300717f7392`）をクラウドLinuxで実行し、同梱の `alignment-card.svg` を生成した画面です。**Windows版の画像ではありません。** 画像をクリックすると原寸で確認できます。
+
+**2D：描画途中のタイムラインと再生操作（80.17秒で一時停止）。**
+
+[![v0.16.0 Linux実画面：2Dタイムライン・再生操作・現在命令](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/d7006affbca3b2ccfbb25b281c59d36172a6c9b6/docs/screenshots/studio-v0.16.0-linux-2d.png)](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/d7006affbca3b2ccfbb25b281c59d36172a6c9b6/docs/screenshots/studio-v0.16.0-linux-2d.png)
+
+**3D：ペンを上げた空移動（84.23秒、指令Z=5 mmで一時停止）。オレンジは空走、Z表示は3倍に誇張しています。**
+
+[![v0.16.0 Linux実画面：3Dのペン上昇・空走とタイムライン](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/d7006affbca3b2ccfbb25b281c59d36172a6c9b6/docs/screenshots/studio-v0.16.0-linux-3d.png)](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/d7006affbca3b2ccfbb25b281c59d36172a6c9b6/docs/screenshots/studio-v0.16.0-linux-3d.png)
+
+[撮影条件・画像ハッシュ](https://github.com/Xenoah/Penplot-Gcoder/blob/d7006affbca3b2ccfbb25b281c59d36172a6c9b6/docs/screenshots/v0.16.0-linux-capture.md)
 
 ## 旧版のダウンロード（v0.15.0）
 
