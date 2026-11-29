@@ -2,7 +2,21 @@
 
 SVG・DXF・画像を読み込み、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
-## ダウンロード（v0.15.0）
+## ダウンロード（v0.16.0）
+
+[Windows x64 ZIP v0.16.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.16.0/Penplot-Gcoder-v0.16.0-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.16.0) ／ [操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/bf6620a6b1de0d3b761c085a9c53c300717f7392/docs/WORKSPACE.ja.md)
+
+**G-code Previewでホイールズームと、タイムライン・3D再生が使えます。** カーソル中心に拡大・縮小し、ドラッグで移動、Reset viewで全体へ戻します。Editは2D編集専用にしました。
+
+生成後に **Play / Pause**、**Start / End**、0.25〜100倍速、秒数スライダーと色付きタイムラインで、出力順を確認できます。**2D / 3D** は再生位置を共有。現在の命令行・紙上XY・指令Z・F値を表示します。
+
+移動・Z上下・待機は生成済みG-codeから求めます。初期位置が不明な最初のXY/Z移動、実機の加減速・ファームウェア制限・干渉は再現しません。ズームや再生はG-codeを変更せず、Exportは全ファイルを保存します。
+
+[同一コミットのWindows/Linux CI](https://github.com/Xenoah/Penplot-Gcoder/actions/runs/46270234763)で全機能164件・GUIなし97件、fmt・Clippy・releaseビルドを検証。Windowsの実GUIでも2D/3D再生・ズーム・シーク・G-code保存を確認しました。実機は未操作です。
+
+実画面は確認済みですが、PNG保存に使うPaintのPC側アプリ操作許可が保留中のため、v0.16.0のスクリーンショットファイルは添付できていません。以下の画像は旧版の実画面です。
+
+## 旧版のダウンロード（v0.15.0）
 
 [Windows x64 ZIP v0.15.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.15.0/Penplot-Gcoder-v0.15.0-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.15.0) ／ [操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/4f83dde1640a2a0b9ee7bb42f1ffe84821527fb8/docs/WORKSPACE.ja.md)
 
