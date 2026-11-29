@@ -6,7 +6,53 @@ use penplot::{TextLayer, TraceMode};
 type TextResult = Result<(Artwork, FontIdentity), String>;
 struct Catalogue {
     faces: Vec<FontFace>,
-    exact: Option<usize>,
+    chosen: Option<usize>,
+    original_missing: bool,
+}
+
+fn catalogue(
+    mut faces: Vec<FontFace>,
+    local_faces: &[FontFace],
+    original: Option<&FontIdentity>,
+    preferred: Option<&FontFace>,
+) -> Catalogue {
+    for face in local_faces {
+        if !faces.contains(face) && face.path.is_file() {
+            faces.push(face.clone());
+        }
+    }
+    let exact = original.and_then(|identity| {
+        faces.iter().position(|face| {
+            face.family == identity.family
+                && face.style == identity.style
+                && face.face_index == identity.face_index
+                && text_outline::font_identity(face).as_ref() == Ok(identity)
+        })
+    });
+    // Select a usable candidate, but do not change any saved paths. A different
+    // font is applied only by the explicit replacement action after preview.
+    let chosen = exact
+        .or_else(|| preferred.and_then(|font| faces.iter().position(|face| face == font)))
+        .or_else(|| {
+            original.and_then(|font| faces.iter().position(|face| face.family == font.family))
+        })
+        .or_else(|| {
+            [
+                "Yu Gothic",
+                "Meiryo",
+                "Noto Sans CJK JP",
+                "Noto Sans JP",
+                "MS Gothic",
+            ]
+            .iter()
+            .find_map(|family| faces.iter().position(|face| face.family == *family))
+        })
+        .or_else(|| (!faces.is_empty()).then_some(0));
+    Catalogue {
+        faces,
+        chosen,
+        original_missing: original.is_some() && exact.is_none(),
+    }
 }
 
 pub(super) struct TextDialog {
@@ -21,6 +67,8 @@ pub(super) struct TextDialog {
     y: f64,
     rotation_deg: f64,
     faces: Vec<FontFace>,
+    local_faces: Vec<FontFace>,
+    original_missing: bool,
     chosen: Option<usize>,
     catalogue: Option<mpsc::Receiver<Catalogue>>,
     file_task: Option<mpsc::Receiver<Result<Vec<FontFace>, String>>>,
@@ -51,6 +99,8 @@ impl TextDialog {
             y: 10.,
             rotation_deg: 0.,
             faces: Vec::new(),
+            local_faces: Vec::new(),
+            original_missing: false,
             chosen: None,
             catalogue: None,
             file_task: None,
@@ -77,21 +127,21 @@ impl TextDialog {
         document_revision: u64,
         metadata: Option<&TextLayer>,
         world: [f64; 6],
+        local_faces: Vec<FontFace>,
+        preferred: Option<FontFace>,
     ) -> Self {
         let mut draft = Self::from_metadata(target, document_revision, metadata, world);
+        draft.local_faces = local_faces.clone();
         let original_font = draft.original_font.clone();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let faces = text_outline::list_installed_fonts();
-            let exact = original_font.as_ref().and_then(|identity| {
-                faces.iter().position(|face| {
-                    face.family == identity.family
-                        && face.style == identity.style
-                        && face.face_index == identity.face_index
-                        && text_outline::font_identity(face).as_ref() == Ok(identity)
-                })
-            });
-            let _ = sender.send(Catalogue { faces, exact });
+            let _ = sender.send(catalogue(
+                faces,
+                &local_faces,
+                original_font.as_ref(),
+                preferred.as_ref(),
+            ));
         });
         draft.catalogue = Some(receiver);
         draft
@@ -108,12 +158,8 @@ impl TextDialog {
             match task.try_recv() {
                 Ok(catalogue) => {
                     self.catalogue = None;
-                    self.chosen = catalogue.exact.or_else(|| {
-                        self.original_font
-                            .is_none()
-                            .then_some(0)
-                            .filter(|_| !catalogue.faces.is_empty())
-                    });
+                    self.chosen = catalogue.chosen;
+                    self.original_missing = catalogue.original_missing;
                     self.faces = catalogue.faces;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -129,6 +175,11 @@ impl TextDialog {
                     self.file_task = None;
                     match result {
                         Ok(faces) if !faces.is_empty() => {
+                            for face in &faces {
+                                if !self.local_faces.contains(face) {
+                                    self.local_faces.push(face.clone());
+                                }
+                            }
                             let next = self.faces.len();
                             self.faces.extend(faces);
                             self.chosen = Some(next);
@@ -157,6 +208,10 @@ impl TextDialog {
                     if revision == self.revision {
                         match result {
                             Ok((artwork, identity)) => {
+                                self.original_missing &= self
+                                    .original_font
+                                    .as_ref()
+                                    .is_some_and(|original| original != &identity);
                                 self.preview = Some((revision, artwork, identity))
                             }
                             Err(error) => self.error = Some(error),
@@ -201,7 +256,7 @@ impl TextDialog {
         })
     }
 
-    fn can_apply(&self) -> bool {
+    fn has_current_preview(&self) -> bool {
         self.worker.is_none()
             && self.catalogue.is_none()
             && self.file_task.is_none()
@@ -209,7 +264,10 @@ impl TextDialog {
                 .preview
                 .as_ref()
                 .is_some_and(|(rev, art, _)| *rev == self.revision && !art.strokes.is_empty())
-            && (!self.replacement_needed() || self.replacement_confirmed)
+    }
+
+    fn can_apply(&self) -> bool {
+        self.has_current_preview() && (!self.replacement_needed() || self.replacement_confirmed)
     }
 
     fn show(&mut self, ctx: &egui::Context, japanese: bool) -> (bool, bool) {
@@ -217,7 +275,7 @@ impl TextDialog {
         let (mut apply, mut cancel) = (false, false);
         let response = egui::Modal::new(egui::Id::new("text_editor")).show(ctx, |ui| {
             ui.set_width(570.0_f32.min((ctx.screen_rect().width()-40.).max(240.)));
-            egui::ScrollArea::vertical().max_height((ctx.screen_rect().height()-70.).max(220.)).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height((ctx.screen_rect().height()-125.).max(120.)).show(ui, |ui| {
                 ui.heading(if self.target.is_some() { "Edit text" } else { "Add text" });
                 ui.label("Horizontal text · 2,000 Unicode characters / 100 lines");
                 let mut changed = ui.add(egui::TextEdit::multiline(&mut self.content)
@@ -272,8 +330,16 @@ impl TextDialog {
                     }
                 });
                 if old_chosen != self.chosen { self.replacement_confirmed = false; changed = true; }
-                if self.original_font.is_some() && self.chosen.is_none() && self.catalogue.is_none() {
-                    ui.colored_label(WARN, "The exact saved font is unavailable. Saved paths are unchanged. Choose a replacement font and preview it before applying.");
+                if self.original_missing && self.catalogue.is_none() {
+                    let original = self.original_font.as_ref().map_or("", |font| font.family.as_str());
+                    ui.colored_label(WARN, if japanese {
+                        format!("保存時のフォント「{original}」が見つかりません。選択中の書体でプレビューして適用できます。適用するまで元の線は変わりません。")
+                    } else {
+                        format!("Saved font '{original}' is unavailable. Preview the selected font, then apply it to continue. Saved paths stay unchanged until you apply.")
+                    });
+                }
+                if self.chosen.is_none() && self.catalogue.is_none() {
+                    ui.colored_label(WARN, if japanese { "利用できるフォントがありません。Font file… から OTF / TTF を選んでください。" } else { "No font is selected. Choose an OTF / TTF with Font file… to continue." });
                 }
                 ui.horizontal(|ui| {
                     ui.label("Em size (mm)");
@@ -299,14 +365,23 @@ impl TextDialog {
                     for warning in &artwork.warnings { ui.colored_label(WARN, warning); }
                 }
                 if self.replacement_needed() {
-                    ui.colored_label(WARN, "This font differs from the saved font. Review the new paths.");
-                    ui.checkbox(&mut self.replacement_confirmed, "Use this replacement font for this text");
+                    ui.colored_label(WARN, if japanese { "プレビューの書体に置き換わります。下の「この書体で適用」で確定します。" } else { "Review the replacement paths. Apply replacement below confirms this font change." });
                 }
                 ui.small("TTF/OTF/TTC/OTC outlines; variable fonts use default axes. Missing or bitmap/color-only glyphs report an error. Font files stay on this PC and are never embedded.");
-                ui.horizontal(|ui| {
-                    apply = ui.add_enabled(self.can_apply(), egui::Button::new(if self.target.is_some() { "Apply text" } else { "Add text" })).clicked();
-                    cancel = ui.button("Cancel").clicked();
-                });
+            });
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                let label = if self.replacement_needed() {
+                    if japanese { "この書体で適用" } else { "Apply replacement" }
+                } else if self.target.is_some() { "Apply text" } else { "Add text" };
+                if ui.add_enabled(self.has_current_preview(), egui::Button::new(label)).clicked() {
+                    self.replacement_confirmed = true;
+                    apply = true;
+                }
+                cancel = ui.button(if japanese { "キャンセル" } else { "Cancel" }).clicked();
+                if !self.has_current_preview() {
+                    ui.label(if japanese { "Preview paths で経路を確認してから適用します。" } else { "Use Preview paths before applying." });
+                }
             });
         });
         (apply, cancel || response.should_close())
@@ -426,6 +501,8 @@ impl Studio {
             self.revision,
             metadata,
             self.text_world_transform(),
+            self.text_fonts.clone(),
+            self.last_text_font.clone(),
         ));
     }
 
@@ -434,6 +511,7 @@ impl Studio {
             return;
         };
         let (apply, cancel) = dialog.show(ctx, self.japanese);
+        self.text_fonts.clone_from(&dialog.local_faces);
         if apply {
             match self.apply_text(&dialog) {
                 Ok(()) => return,
@@ -535,6 +613,11 @@ impl Studio {
             }
         }
         self.selected = Some(Selection::Layer(index));
+        self.last_text_font = dialog
+            .chosen
+            .and_then(|index| dialog.faces.get(index))
+            .cloned();
+        self.text_fonts.clone_from(&dialog.local_faces);
         self.switch_workspace(Workspace::Edit);
         self.invalidate();
         self.status = match (dialog.trace, self.japanese) {
@@ -828,6 +911,145 @@ mod tests {
                 .unwrap_err()
                 .contains("document changed")
         );
+    }
+
+    #[test]
+    fn loaded_font_is_available_for_the_next_text_and_for_reediting() {
+        let mut app = Studio::default();
+        let mut draft = prepare(&app, None, "O");
+        let (sender, receiver) = mpsc::channel();
+        draft.file_task = Some(receiver);
+        sender.send(Ok(vec![font()])).unwrap();
+        draft.poll(&egui::Context::default());
+        assert_eq!(draft.local_faces, vec![font()]);
+        let (art, identity) =
+            text_outline::outline_text_with_identity(&font(), "O", draft.em_mm, draft.tolerance_mm)
+                .unwrap();
+        draft.preview = Some((draft.revision, art, identity.clone()));
+        app.apply_text(&draft).unwrap();
+        // No installed fonts: a manually opened, uninstalled file still resolves.
+        let reopened = catalogue(
+            vec![],
+            &app.text_fonts,
+            Some(&identity),
+            app.last_text_font.as_ref(),
+        );
+        assert!(!reopened.original_missing);
+        assert_eq!(reopened.faces[reopened.chosen.unwrap()], font());
+        let next = catalogue(vec![], &app.text_fonts, None, app.last_text_font.as_ref());
+        assert_eq!(next.faces[next.chosen.unwrap()], font());
+        let saved = String::from_utf8(app.as_project().to_json().unwrap()).unwrap();
+        assert!(!saved.contains(font().path.to_str().unwrap()));
+    }
+
+    #[test]
+    fn missing_font_can_preview_and_apply_replacement_from_the_visible_footer() {
+        let mut app = Studio {
+            japanese: false,
+            ..Default::default()
+        };
+        app.apply_text(&prepare(&app, None, "O")).unwrap();
+        app.layers[0].text.as_mut().unwrap().font.sha256 = "f".repeat(64);
+        let before = app.as_project().to_json().unwrap();
+        let mut draft = TextDialog::from_metadata(
+            Some(0),
+            app.revision,
+            app.layers[0].text.as_ref(),
+            app.text_world_transform(),
+        );
+        let (sender, receiver) = mpsc::channel();
+        draft.catalogue = Some(receiver);
+        sender
+            .send(catalogue(
+                vec![font()],
+                &[],
+                draft.original_font.as_ref(),
+                None,
+            ))
+            .unwrap();
+        draft.poll(&egui::Context::default());
+        assert!(draft.original_missing && draft.chosen.is_some());
+        assert_eq!(before, app.as_project().to_json().unwrap());
+        draft.content = "日本語 fi".into();
+        draft.generate();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while draft.worker.is_some() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+            draft.poll(&egui::Context::default());
+        }
+        assert!(draft.has_current_preview(), "{:?}", draft.error);
+        assert!(!draft.can_apply()); // No implicit change to a saved font.
+        app.text_dialog = Some(draft);
+        let ctx = egui::Context::default();
+        let screen = Rect::from_min_size(Pos2::ZERO, egui::vec2(650., 480.));
+        let frame = |app: &mut Studio, events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.show_text_dialog(ctx),
+            )
+        };
+        let _ = frame(&mut app, vec![]);
+        let output = frame(&mut app, vec![]);
+        let button = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.job.text == "Apply replacement" => {
+                    let center = text.pos + text.galley.rect.center().to_vec2();
+                    assert!(shape.clip_rect.contains(center) && screen.contains(center));
+                    Some(center)
+                }
+                _ => None,
+            })
+            .expect("replacement action must be visible without scrolling");
+        for pressed in [true, false] {
+            let _ = frame(
+                &mut app,
+                vec![
+                    egui::Event::PointerMoved(button),
+                    egui::Event::PointerButton {
+                        pos: button,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        assert!(app.text_dialog.is_none());
+        assert_eq!(app.layers[0].text.as_ref().unwrap().content, "日本語 fi");
+        assert_eq!(
+            app.layers[0].text.as_ref().unwrap().font,
+            text_outline::font_identity(&font()).unwrap()
+        );
+        app.undo();
+        assert_eq!(before, app.as_project().to_json().unwrap());
+    }
+
+    #[test]
+    fn empty_catalogue_keeps_a_clear_file_recovery_path_without_applying() {
+        let app = Studio::default();
+        let mut draft = prepare(&app, None, "O");
+        draft.original_font = draft.preview.as_ref().map(|(_, _, id)| id.clone());
+        draft.preview = None;
+        let (sender, receiver) = mpsc::channel();
+        draft.catalogue = Some(receiver);
+        sender
+            .send(catalogue(vec![], &[], draft.original_font.as_ref(), None))
+            .unwrap();
+        draft.poll(&egui::Context::default());
+        assert!(draft.chosen.is_none() && draft.original_missing && !draft.can_apply());
+        let (sender, receiver) = mpsc::channel();
+        draft.file_task = Some(receiver);
+        sender.send(Ok(vec![font()])).unwrap();
+        draft.poll(&egui::Context::default());
+        assert!(draft.chosen.is_some() && draft.catalogue.is_none() && draft.file_task.is_none());
+        assert!(!draft.can_apply()); // Still needs a current preview.
     }
 
     #[test]
