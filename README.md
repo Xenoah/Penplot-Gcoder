@@ -2,7 +2,25 @@
 
 SVG・DXF・画像を読み込み、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
-## ダウンロード（v0.12.0）
+## ダウンロード（v0.13.0）
+
+[Windows x64 ZIP v0.13.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.13.0/Penplot-Gcoder-v0.13.0-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.13.0) ／ [操作ガイド：一本線の文字](https://github.com/Xenoah/Penplot-Gcoder/blob/c6b921b9db4eeb682997ea3700d3d8dd2e907305/docs/TEXT-WRITING.ja.md)
+
+フォントの元の曲線から、滑らかな一本線の描画経路を生成します。**Text… → 一本線で書く → Preview paths → Add text** で文字を配置し、**1. Generate G-code → 2. Preview → 3. Export** の順に確認・保存します。旧版で保存した文字は、Edit text… から再生成すると新方式になります。
+
+## v0.13.0 の実画面
+
+Linux 版の実アプリで、f.k 機械彫刻から文字を再生成し、G-code をプレビューした画面です。
+
+![v0.13.0 元フォントから生成した滑らかな一本線の文字](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/c6b921b9db4eeb682997ea3700d3d8dd2e907305/docs/screenshots/studio-v0.13.0-text.png)
+
+![v0.13.0 文字から生成した描画用G-codeの実画面](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/c6b921b9db4eeb682997ea3700d3d8dd2e907305/docs/screenshots/studio-v0.13.0-text-gcode.png)
+
+「The exact saved font is unavailable」は保存時のフォントが見つからない案内です。保存済み経路の表示・生成・出力は可能です。文字内容を編集する場合は **Font file…** から OTF／TTF を選んでください。[f.k 機械彫刻](https://font.kim/) は別途取得が必要で、フォント本体は同梱していません。
+
+Windows/Linux の CI・全機能150件・GUIなし90件のテストと配布ZIPのコミット照合が成功。Windows の保存済み経路表示と Linux の再生成・G-codeプレビューを確認しています。実操作でのファイル保存完了・Windowsの実IME入力・実機の描画／彫刻精度は未検証です。
+
+## 旧版のダウンロード（v0.12.0）
 
 [Windows x64 ZIP v0.12.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.12.0/Penplot-Gcoder-v0.12.0-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.12.0) ／ [操作ガイド：ペン幅・生成・保存](https://github.com/Xenoah/Penplot-Gcoder/blob/f1b942d923a1b2fd14ebb9098d3a7825d41e7146/docs/PEN-WIDTH.ja.md) ／ [バケツ塗りの使い方](https://github.com/Xenoah/Penplot-Gcoder/blob/f1b942d923a1b2fd14ebb9098d3a7825d41e7146/docs/BUCKET-FILL.ja.md)
 
