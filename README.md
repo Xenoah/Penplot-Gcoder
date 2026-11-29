@@ -6,7 +6,9 @@ SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリン�
 
 OTF／TTF のベクトル輪郭から中心経路を計算し、文字の階段状のガタつきを改善しました。機械彫刻・一定線幅の書体に適しています。**Text… → Font file… → 一本線で書く → Preview paths → Add text → 1. Generate G-code → 2. Preview → 3. Export** の順で使います。[Windows x64 ZIP](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.13.0/Penplot-Gcoder-v0.13.0-Windows-x64.zip) / [文字の操作ガイド](docs/TEXT-WRITING.ja.md) / [変更内容](docs/releases/v0.13.0.md)
 
-実画面は公開前の実アプリ検証で更新します。旧版の画像は `docs/screenshots` に残しています。
+![v0.13.0 実画面：元フォントから生成した滑らかな一本線](docs/screenshots/studio-v0.13.0-text.png)
+
+![v0.13.0 実画面：文字から生成した描画用 G-code](docs/screenshots/studio-v0.13.0-text-gcode.png)
 
 [例の書体：f.k 機械彫刻](https://font.kim/) は別途取得してください。フォント本体は同梱しません。書体からの中心軸推定であり、筆順や実機彫刻精度の保証ではありません。既存の外枠・保存済み文字はそのまま開けます。新方式への更新は **Edit text… → Preview paths → Apply text** です。
 
