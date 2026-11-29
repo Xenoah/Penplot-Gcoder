@@ -2,7 +2,25 @@
 
 SVG・DXF・画像を読み込み、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
-## ダウンロード（v0.14.0）
+## ダウンロード（v0.14.1）
+
+[Windows x64 ZIP v0.14.1](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.14.1/Penplot-Gcoder-v0.14.1-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.14.1) ／ [操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/0c124ce50ffc1ba6b3db1aee16f3bf9d4aef7e65/docs/WORKSPACE.ja.md)
+
+**スライス設定をEditに移し、右上へプリンター名とプリセット名を表示しました。** Edit右側の **SLICE SETTINGS** から、経路・ハッチ、画像経路フィルター、機械・Z高さ・速度を変更できます。右上には現在の機種と保存プロファイルの名前を全タブで表示します。
+
+**Editで設定 → Generate G-code → Preview → Export**。設定を変更したら再生成してください。Previewの **Edit slicing settings** から編集へ戻れます。
+
+### v0.14.1 の実画面
+
+Linux実アプリで同梱文字例を開き、K9を選択・用紙へフィットして撮影しました。プリセット名を「K9 - text demo」に変更した状態です。
+
+![Editのスライス設定と右上の機種・プリセット](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/0c124ce50ffc1ba6b3db1aee16f3bf9d4aef7e65/docs/screenshots/studio-v0.14.1-edit.png)
+
+![生成済みG-codeをPreviewで確認してExport](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/0c124ce50ffc1ba6b3db1aee16f3bf9d4aef7e65/docs/screenshots/studio-v0.14.1-preview.png)
+
+Linux実GUIで設定変更・生成・プレビュー、CLIで実ファイル出力を確認。Linux保存ダイアログの完了・Windows GUI・実機は未確認です。
+
+## 旧版のダウンロード（v0.14.0）
 
 [Windows x64 ZIP v0.14.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.14.0/Penplot-Gcoder-v0.14.0-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.14.0) ／ [文字の操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/bd35d411837c9bea87cb9b40161584398bf77ed7/docs/TEXT-WRITING.ja.md)
 
