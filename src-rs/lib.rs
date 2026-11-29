@@ -19,9 +19,11 @@ mod project;
 mod text_centerline;
 mod text_layer;
 pub mod text_outline;
+mod text_route;
 mod travel_curve;
 pub use geometry::{
-    Fill, JobOptions, PlanResult, RasterLayers, RasterSettings, fit, plan, plan_with_raster,
+    Fill, JobOptions, PlanResult, RasterLayers, RasterSettings, fit, plan, plan_with_layers,
+    plan_with_raster,
 };
 pub use machine::{
     CurvedTravel, K9StartGcode, MachinePreset, Origin, Output, Profile, generate, generate_air_run,

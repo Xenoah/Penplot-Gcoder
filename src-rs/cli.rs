@@ -22,6 +22,8 @@ const HELP: &str = r#"penplot | offline pen-plotter compiler
   --hatch lines|cross  outlined and hatched filled, closed shapes
   --spacing MM         hatch spacing (default 1); --angle DEG (default 45)
   --min-image-stroke MM omit raster strokes shorter than MM after placement (0 = off)
+  --continuous-text    connect saved centerline text; retrace only existing lines
+  --separate-text      lift between original text paths (legacy behavior)
   --optimize           reduce lifts' travel within contiguous layer runs
   --smooth-pen-up      use quadratic smoothing of eligible pen-up links
   --straight-pen-up    disable smoothing (default except new K9 profiles)
@@ -132,6 +134,7 @@ fn run(mut it: Args) -> Result<(), String> {
     let mut files = Vec::new();
     let mut supplied_job_settings = false;
     let mut minimum = None;
+    let mut continuous_text = None;
     let mut smoothing = None;
     let mut colors_dir = None;
     let mut hatch_only = false;
@@ -149,6 +152,8 @@ fn run(mut it: Args) -> Result<(), String> {
                     | "--air-run"
                     | "--colors-dir"
                     | "--min-image-stroke"
+                    | "--continuous-text"
+                    | "--separate-text"
             )
         {
             supplied_job_settings = true;
@@ -167,6 +172,8 @@ fn run(mut it: Args) -> Result<(), String> {
             "--calibrated" => calibrated = true,
             "--air-run" => air = true,
             "--colors-dir" => colors_dir = Some(PathBuf::from(value(&mut it, "--colors-dir")?)),
+            "--continuous-text" => continuous_text = Some(true),
+            "--separate-text" => continuous_text = Some(false),
             "--hatch-only" => hatch_only = true,
             "--pen-width" => {
                 let width = num(&mut it, "--pen-width")?;
@@ -294,10 +301,18 @@ fn run(mut it: Args) -> Result<(), String> {
     }
     let mut strokes = Vec::new();
     let mut raster = penplot::RasterLayers::new();
+    let mut text_layers = std::collections::BTreeSet::new();
     let p = if is_project {
         let project = penplot::Project::from_json(&penplot::read_limited(&files[0])?)?;
         for (index, layer) in project.layers.iter().enumerate().filter(|(_, l)| l.visible) {
             penplot::append_layer(&mut strokes, &layer.strokes, index)?;
+            if layer
+                .text
+                .as_ref()
+                .is_some_and(|t| t.trace == TraceMode::Centerline)
+            {
+                text_layers.insert(index);
+            }
             if let Some(settings) = layer.raster_settings(&project.options) {
                 raster.insert(index, settings);
             }
@@ -343,7 +358,10 @@ fn run(mut it: Args) -> Result<(), String> {
     if let Some(minimum) = minimum {
         opts.min_image_stroke_mm = minimum;
     }
-    let plan = penplot::plan_with_raster(&strokes, &opts, &raster)?;
+    if let Some(enabled) = continuous_text {
+        opts.continuous_text = enabled;
+    }
+    let plan = penplot::plan_with_layers(&strokes, &opts, &raster, &text_layers)?;
     if plan.removed_count > 0 {
         eprintln!(
             "Excluded {} image paths ({:.2} mm).",

@@ -812,7 +812,7 @@ mod tests {
         let expected = app.output.as_ref().unwrap().gcode.clone();
         let json = app.as_project().to_json().unwrap();
         let text = std::str::from_utf8(&json).unwrap();
-        assert!(text.contains("\"version\":3"));
+        assert!(text.contains("\"version\":7"));
         assert!(!text.contains("private-font") && !text.contains(temp.path().to_str().unwrap()));
         std::fs::remove_file(path).unwrap();
         let mut other = Studio::default();

@@ -774,3 +774,68 @@ fn k9_cli_exports_wait_then_vertical_lift_before_curved_travel_and_keeps_air_up(
     profile.max_z = 3.9;
     assert!(profile.validate().is_err());
 }
+
+#[test]
+fn continuous_saved_text_cli_export_roundtrip_and_legacy_mode_agree() {
+    use std::collections::BTreeSet;
+    let bytes = include_bytes!("../examples/engraving-text.penplot");
+    let mut project = penplot::Project::from_json(bytes).unwrap();
+    let source = project.layers[0].strokes.clone();
+    project.options.continuous_text = true;
+    project.options.rotation_deg = 13.;
+    project.options.scale = 0.85;
+    project.options.x = 20.;
+    project.options.y = 20.;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("text.penplot");
+    let serialized = project.to_json().unwrap();
+    std::fs::write(&file, &serialized).unwrap();
+    let project = penplot::Project::from_json(&serialized).unwrap();
+    assert_eq!(source, project.layers[0].strokes);
+    let mut combined = Vec::new();
+    penplot::append_layer(&mut combined, &source, 0).unwrap();
+    let planned = penplot::plan_with_layers(
+        &combined,
+        &project.options,
+        &Default::default(),
+        &BTreeSet::from([0]),
+    )
+    .unwrap()
+    .strokes;
+    assert!(
+        planned.len() < source.len() / 2,
+        "{} -> {}",
+        source.len(),
+        planned.len()
+    );
+    let normal = generate(&planned, &project.profile).unwrap();
+    let separate = generate(
+        &plan(&combined, &project.options).unwrap(),
+        &project.profile,
+    )
+    .unwrap();
+    assert!(normal.seconds < separate.seconds);
+    let cli = |extra: &str, name: &str| {
+        let result = Command::new(env!("CARGO_BIN_EXE_penplot"))
+            .args(["convert", "--calibrated", extra, "-o"])
+            .arg(dir.path().join(name))
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        std::fs::read_to_string(dir.path().join(name)).unwrap()
+    };
+    assert_eq!(cli("--continuous-text", "connected.gcode"), normal.gcode);
+    assert_eq!(cli("--separate-text", "separate.gcode"), separate.gcode);
+    assert_eq!(
+        cli("--air-run", "air.gcode"),
+        penplot::generate_air_run(&planned, &project.profile)
+            .unwrap()
+            .gcode
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), serialized);
+}

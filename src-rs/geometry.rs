@@ -1,7 +1,7 @@
 //! Planning works on artwork, not on machine coordinates. Export validates the latter independently.
 use crate::{MAX_POINTS, MAX_STROKES, Point, Profile, Stroke, check_size};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Fill {
@@ -25,6 +25,8 @@ pub struct JobOptions {
     pub y: f64,
     pub optimize: bool,
     #[serde(default, skip_serializing_if = "is_false")]
+    pub continuous_text: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
     pub smooth_pen_up: bool,
     pub fill: Fill,
     pub hatch_spacing: f64,
@@ -41,6 +43,7 @@ impl Default for JobOptions {
             x: 0.,
             y: 0.,
             optimize: false,
+            continuous_text: false,
             smooth_pen_up: false,
             fill: Fill::None,
             hatch_spacing: 1.,
@@ -219,6 +222,15 @@ pub fn plan_with_raster(
     o: &JobOptions,
     layers: &RasterLayers,
 ) -> Result<PlanResult, String> {
+    plan_with_layers(strokes, o, layers, &BTreeSet::new())
+}
+
+pub fn plan_with_layers(
+    strokes: &[Stroke],
+    o: &JobOptions,
+    layers: &RasterLayers,
+    text_layers: &BTreeSet<usize>,
+) -> Result<PlanResult, String> {
     if !(0.0..=10_000.).contains(&o.min_image_stroke_mm) {
         return Err("Minimum image stroke must be 0 to 10000 mm".into());
     }
@@ -384,6 +396,9 @@ pub fn plan_with_raster(
                 true
             }
         });
+    }
+    if o.continuous_text && !text_layers.is_empty() {
+        out = crate::text_route::connect(out, text_layers)?;
     }
     if o.optimize {
         optimize_runs(&mut out);

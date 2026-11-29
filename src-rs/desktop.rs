@@ -195,7 +195,10 @@ impl Default for Studio {
             object_context: None,
             import_options: ImportOptions::default(),
             profile: Profile::default(),
-            options: JobOptions::default(),
+            options: JobOptions {
+                continuous_text: true,
+                ..JobOptions::default()
+            },
             workspace: Workspace::Edit,
             pending_generation: None,
             tools: Tool::Pan,
@@ -1583,6 +1586,10 @@ impl Studio {
         let mut changed = ui
             .checkbox(&mut draft.optimize, "Reduce pen-up travel")
             .changed();
+        changed |= ui.checkbox(&mut draft.continuous_text, "Continuous text strokes")
+            .on_hover_text("Keep the pen down through connected text. Branches may retrace existing lines; separate marks still lift. Works on saved centerlines without the font.")
+            .changed();
+        ui.small("文字の接点で継続・分岐は線上を戻る");
         changed |= ui.checkbox(&mut draft.smooth_pen_up, "Smooth pen-up travel (quadratic)")
             .on_hover_text("Off by default. Curves eligible pen-up links, not drawn lines. Firmware still controls acceleration.")
             .changed();
@@ -1730,9 +1737,21 @@ fn calculate_plan(revision: u64, snapshot: &Snapshot, profile: &Profile) -> Plan
         .filter(|(_, layer)| layer.visible)
         .filter_map(|(index, layer)| Some((index, layer.raster.clone()?)))
         .collect();
+    let text_layers = snapshot
+        .layers
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| {
+            l.visible
+                && l.text
+                    .as_ref()
+                    .is_some_and(|t| t.trace == penplot::TraceMode::Centerline)
+        })
+        .map(|(i, _)| i)
+        .collect();
     let mut removed = (0, 0.0);
     let result = combine(&snapshot.layers).and_then(|strokes| {
-        let plan = penplot::plan_with_raster(&strokes, &snapshot.options, &raster)?;
+        let plan = penplot::plan_with_layers(&strokes, &snapshot.options, &raster, &text_layers)?;
         removed = (plan.removed_count, plan.removed_mm);
         let output = if plan.strokes.is_empty() {
             Err("No drawable paths remain after filtering".into())

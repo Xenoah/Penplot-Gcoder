@@ -2,6 +2,22 @@
 
 SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
+## v0.14.0：文字の接点でペンを上げずに続けて描く
+
+**PATH PLANNING → Continuous text strokes** をオンにし、**Generate G-code → Preview → Export** と進めます。接続したパーツと輪を連続で描き、分岐の戻りは元の線上に限定します。濁点など離れた部分はペンを上げます。保存済み文字にも元フォントなしで適用できます。新規文書はオン、旧プロジェクトは従来動作を保持してオフで開きます。
+
+[Windows x64 ZIP v0.14.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.14.0/Penplot-Gcoder-v0.14.0-Windows-x64.zip) / [文字の操作ガイド](docs/TEXT-WRITING.ja.md) / [変更内容・CAD/CAMの参考と検証](docs/releases/v0.14.0.md)
+
+同梱例ではペン下げ **80回 → 27回**。同じ線を戻る部分は濃くなる場合があり、正確な手書きの筆順は保証しません。旧動作はオフで選べます。
+
+### v0.14.0 の実画面
+
+同じLinux実アプリ・同じ文書の生成結果です。オレンジはペン上げ中の移動です。
+
+![連続描画オフ：80経路](docs/screenshots/studio-v0.14.0-before.png)
+
+![連続描画オン：27経路](docs/screenshots/studio-v0.14.0-continuous.png)
+
 ## v0.13.1：フォント未検出でも文字編集を続ける
 
 保存時の書体がない場合も、使える書体で **Preview paths → この書体で適用 / Apply replacement** と進めます。ファイルから読み込んだ書体はアプリ起動中の次の追加・再編集へ引き継ぎ、追加・適用ボタンは下部へ常時表示します。

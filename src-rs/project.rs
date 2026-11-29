@@ -6,7 +6,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::io::{self, Write};
 
-const SCHEMA: u32 = 6;
+const SCHEMA: u32 = 7;
 const MAX_LAYERS: usize = 128;
 const MAX_NAME: usize = 512;
 const MAX_COORD: f64 = 1e8;
@@ -116,14 +116,17 @@ impl Project {
         serde_json::to_writer(
             &mut buffer,
             &SaveProject {
-                version: if self.options.pen_width_mm > 0.
+                version: if self.options.continuous_text {
+                    SCHEMA
+                } else if self.options.pen_width_mm > 0.
                     || self.import_options.processing.pen_width_mm > 0.
                     || self.layers.iter().any(|l| {
                         l.raster.as_ref().is_some_and(|r| {
                             r.pen_width_mm > 0. || r.pattern.as_ref().is_some_and(|p| p.clip_to_pen)
                         })
-                    }) {
-                    SCHEMA
+                    })
+                {
+                    6
                 } else if self
                     .layers
                     .iter()
@@ -272,6 +275,27 @@ mod tests {
     }
 
     #[test]
+    fn continuous_text_is_versioned_and_old_projects_keep_separate_strokes() {
+        let mut project = blank();
+        project.options.continuous_text = true;
+        let json = project.to_json().unwrap();
+        assert!(
+            std::str::from_utf8(&json)
+                .unwrap()
+                .contains("\"version\":7")
+        );
+        assert!(Project::from_json(&json).unwrap().options.continuous_text);
+        project.options.continuous_text = false;
+        let json = project.to_json().unwrap();
+        assert!(
+            !std::str::from_utf8(&json)
+                .unwrap()
+                .contains("continuous_text")
+        );
+        assert!(!Project::from_json(&json).unwrap().options.continuous_text);
+    }
+
+    #[test]
     fn blank_and_off_bed_projects_roundtrip() {
         let mut project = blank();
         assert_eq!(
@@ -323,7 +347,7 @@ mod tests {
         let bytes = blank().to_json().unwrap();
         let raw = std::str::from_utf8(&bytes).unwrap();
         for malformed in [
-            raw.replacen("\"version\":2", "\"version\":7", 1),
+            raw.replacen("\"version\":2", "\"version\":8", 1),
             raw.replacen("\"version\":2", "\"version\":2,\"version\":2", 1),
             raw.replacen(
                 "\"version\":2",

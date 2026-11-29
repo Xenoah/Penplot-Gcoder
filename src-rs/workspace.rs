@@ -288,6 +288,42 @@ mod tests {
     }
 
     #[test]
+    fn connected_text_generate_preview_export_and_toggle_do_not_mutate_saved_shapes() {
+        let project =
+            Project::from_json(include_bytes!("../examples/engraving-text.penplot")).unwrap();
+        let mut app = Studio::default();
+        app.apply_project(PathBuf::from("font-not-installed.penplot"), project);
+        let source = app.layers[0].strokes.clone();
+        app.options.continuous_text = false;
+        app.rebuild();
+        app.request_generation(false);
+        let before = app.export_commands(false).unwrap();
+        app.options.continuous_text = true;
+        app.invalidate();
+        assert!(app.export_commands(false).is_err());
+        app.rebuild();
+        assert!(app.planned.len() < source.len() / 2);
+        assert!(
+            app.route_targets
+                .iter()
+                .all(|target| *target == Some(object_edit::Selection::Layer(0)))
+        );
+        app.request_generation(false);
+        let after = app.export_commands(false).unwrap();
+        assert!(after.seconds < before.seconds);
+        assert_eq!(source, app.layers[0].strokes);
+        let saved = app.as_project().to_json().unwrap();
+        let mut restored = Studio::default();
+        restored.apply_project(
+            PathBuf::from("restored.penplot"),
+            Project::from_json(&saved).unwrap(),
+        );
+        restored.rebuild();
+        restored.request_generation(false);
+        assert_eq!(restored.export_commands(false).unwrap().gcode, after.gcode);
+    }
+
+    #[test]
     fn edits_cancel_queued_generation_and_old_snapshots_stay_unexportable() {
         let mut app = Studio::default();
         app.add_mark(vec![Point::new(10., 10.), Point::new(30., 20.)], false)

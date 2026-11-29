@@ -485,7 +485,7 @@ mod tests {
         assert!(
             std::str::from_utf8(&project.to_json().unwrap())
                 .unwrap()
-                .contains("\"version\":4")
+                .contains("\"version\":7")
         );
         assert_eq!(
             Project::from_json(&project.to_json().unwrap()).unwrap(),
