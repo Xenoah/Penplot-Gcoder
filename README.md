@@ -2,7 +2,27 @@
 
 SVG・DXF・画像を読み込み、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
-## ダウンロード（v0.14.1）
+## ダウンロード（v0.15.0）
+
+[Windows x64 ZIP v0.15.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.15.0/Penplot-Gcoder-v0.15.0-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.15.0) ／ [操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/4f83dde1640a2a0b9ee7bb42f1ffe84821527fb8/docs/WORKSPACE.ja.md)
+
+**Import → Edit → Generate → Preview → Export** の流れを整理しました。上部の主ボタンが状態に応じて切り替わり、変更後は **Regenerate G-code** で再生成します。
+
+取り込み完了後はEditへ移動。右側は **Layers / Slice settings** を切り替え、右上にはプリンター名とプリセット名を常時表示します。**Printer / preset settings…** から機械設定へ直接移動できます。画像の **Add image / Cancel** はスクロールしても隠れません。
+
+生成済みPreviewは用紙と経路を大きく表示し、**Export G-code…** で保存します。色別の別ファイル出力は **More exports → Export colors…** です。生成後の変更・Air run切替は再生成が必要です。
+
+### v0.15.0 の実画面
+
+Linux実アプリで同梱color-card.pngをColor hatchで取り込み、用紙へフィットして撮影しました。アプリのウィンドウのみを掲載しています。
+
+![EditのレイヤーとGenerate](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/4f83dde1640a2a0b9ee7bb42f1ffe84821527fb8/docs/screenshots/studio-v0.15.0-edit.png)
+
+![大きな生成済みPreviewとExport](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/4f83dde1640a2a0b9ee7bb42f1ffe84821527fb8/docs/screenshots/studio-v0.15.0-preview.png)
+
+[同一コミットのWindows/Linux CI](https://github.com/Xenoah/Penplot-Gcoder/actions/runs/46264377933)で全機能164件・GUIなし97件、fmt・Clippy・releaseビルドが成功。Windows ZIPの実CLI出力、Linux実GUIの取り込み・設定・生成・プレビューの遷移を確認。WindowsのGUI操作、GUI保存ダイアログでの保存完了、実機動作は未確認です。
+
+## 旧版のダウンロード（v0.14.1）
 
 [Windows x64 ZIP v0.14.1](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.14.1/Penplot-Gcoder-v0.14.1-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.14.1) ／ [操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/0c124ce50ffc1ba6b3db1aee16f3bf9d4aef7e65/docs/WORKSPACE.ja.md)
 
