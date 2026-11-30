@@ -2,11 +2,17 @@
 
 SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
-## 次版 v0.17.0：再生に合わせて流れるG-code一覧
+## v0.17.1：3Dの向きと紙面の高さを修正
+
+3Dを紙の表側から見下ろす向きへ修正し、文字の鏡像を解消しました。紙面を実測Draw Zに合わせ、描画線が紙から浮く問題も修正しています。Zの表示倍率を変えても描画線は紙面上に残り、G-codeの座標・速度・内容は変わりません。
+
+[Windows x64 ZIP v0.17.1](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.17.1/Penplot-Gcoder-v0.17.1-Windows-x64.zip) / [操作ガイド](docs/WORKSPACE.ja.md) / [変更内容と検証](docs/releases/v0.17.1.md)
+
+## v0.17.0：再生に合わせて流れるG-code一覧
 
 **Playすると、G-code一覧が現在の命令に合わせて自動スクロールします。** 行番号と色付きハイライトで前後の命令を確認できます。一覧を手動スクロールすると追従だけが外れ、**Resume follow** で再生位置へ戻れます。広い画面は経路の右、狭い画面は下に一覧を表示します。
 
-[操作ガイド](docs/WORKSPACE.ja.md) / [変更内容と検証](docs/releases/v0.17.0.md)。Windows ZIPの公開は準備中です。下のv0.16.0 ZIPには、この自動スクロール機能はまだ含まれません。
+[操作ガイド](docs/WORKSPACE.ja.md) / [変更内容と検証](docs/releases/v0.17.0.md)。[Windows x64 ZIP v0.17.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.17.0/Penplot-Gcoder-v0.17.0-Windows-x64.zip)。
 
 以下は同梱の公開サンプルから取得したLinux実アプリの画面です。
 

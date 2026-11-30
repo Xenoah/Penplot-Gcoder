@@ -79,6 +79,7 @@ pub(crate) struct Simulation {
     pub duration: f64,
     pub down_count: usize,
     pub up_count: usize,
+    pub paper_z: f64,
     pub max_z: f64,
     pub min_z: f64,
     pub initial: Option<Position>,
@@ -92,14 +93,16 @@ impl Simulation {
             offset.y += bed.y * 0.5;
         }
         let up = (profile.clearance_z() * 1000.).round() / 1000.;
+        let paper_z = ((profile.pen_down_z + profile.offset_z) * 1000.).round() / 1000.;
         let mut result = Self {
             bed,
             moves: Vec::new(),
             duration: 0.,
             down_count: 0,
             up_count: 0,
-            max_z: up.max(0.),
-            min_z: up.min(0.),
+            paper_z,
+            max_z: up.max(paper_z),
+            min_z: up.min(paper_z),
             initial: None,
         };
         let (mut xy, mut z, mut feed) = (None::<Point>, None::<f64>, 0.);

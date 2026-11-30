@@ -347,6 +347,7 @@ impl ExportInspection {
             bed.y,
             self.simulation.max_z,
             self.simulation.min_z,
+            self.simulation.paper_z,
             self.z_exaggeration,
         );
         let map = |p: Position| {
@@ -358,21 +359,19 @@ impl ExportInspection {
             };
             self.view.screen(point, rect)
         };
+        let paper = Position {
+            z: self.simulation.paper_z,
+            ..Default::default()
+        };
         let corners = [
-            Position::default(),
-            Position {
-                x: bed.x,
-                ..Default::default()
-            },
+            paper,
+            Position { x: bed.x, ..paper },
             Position {
                 x: bed.x,
                 y: bed.y,
-                z: 0.,
+                ..paper
             },
-            Position {
-                y: bed.y,
-                ..Default::default()
-            },
+            Position { y: bed.y, ..paper },
         ];
         painter.add(egui::Shape::convex_polygon(
             corners.map(map).to_vec(),
@@ -415,7 +414,13 @@ impl ExportInspection {
             let tip = map(p);
             if self.isometric {
                 painter.line_segment(
-                    [tip, map(Position { z: 0., ..p })],
+                    [
+                        tip,
+                        map(Position {
+                            z: self.simulation.paper_z,
+                            ..p
+                        }),
+                    ],
                     Stroke::new(1., Color32::from_gray(130)),
                 );
             }
@@ -444,6 +449,7 @@ impl ExportInspection {
 struct IsoMap {
     anchor: Pos2,
     scale: f32,
+    paper_z: f64,
     z_exaggeration: f64,
 }
 
@@ -454,29 +460,34 @@ impl IsoMap {
         bed_y: f64,
         up: f64,
         down: f64,
+        paper_z: f64,
         z_exaggeration: f64,
     ) -> Option<Self> {
         if !(0.001..=10_000.0).contains(&bed_x)
             || !(0.001..=10_000.0).contains(&bed_y)
             || !up.is_finite()
             || !down.is_finite()
+            || !paper_z.is_finite()
+            || !(1.0..=12.0).contains(&z_exaggeration)
             || up.abs() > 20_000.0
             || down.abs() > 20_000.0
         {
             return None;
         }
-        let z_span = up.max(down).max(0.0) - up.min(down).min(0.0);
-        let z_top = up.max(down).max(0.0);
+        let z_top = up.max(down).max(paper_z) - paper_z;
+        let z_bottom = up.min(down).min(paper_z) - paper_z;
         let x_lo = -0.866_025_4 * bed_y;
         let x_hi = 0.866_025_4 * bed_x;
-        let y_lo = -z_top * z_exaggeration;
-        let y_hi = y_lo + (bed_x + bed_y) * 0.5 + z_span * z_exaggeration;
+        // Look down onto the front of the paper, retaining the 2D XY handedness.
+        let y_lo = -(bed_x + bed_y) * 0.5 - z_top * z_exaggeration;
+        let y_hi = -z_bottom * z_exaggeration;
         let scale = (rect.width().max(20.0) / (x_hi - x_lo) as f32)
             .min(rect.height().max(20.0) / (y_hi - y_lo) as f32);
         Some(Self {
             anchor: rect.center()
                 - egui::vec2((x_lo + x_hi) as f32 * 0.5, (y_lo + y_hi) as f32 * 0.5) * scale,
             scale,
+            paper_z,
             z_exaggeration,
         })
     }
@@ -485,7 +496,7 @@ impl IsoMap {
         self.anchor
             + egui::vec2(
                 ((point.x - point.y) * 0.866_025_4) as f32,
-                ((point.x + point.y) * 0.5 - z * self.z_exaggeration) as f32,
+                (-(point.x + point.y) * 0.5 - (z - self.paper_z) * self.z_exaggeration) as f32,
             ) * self.scale
     }
 }
@@ -885,11 +896,31 @@ mod tests {
         v.zoom_at(pointer, rect, -1e6);
         assert_eq!(v.zoom, 0.25);
         assert!((v.screen(pointer, rect) - pointer).length() < 0.01);
-        let map = IsoMap::fit(rect, 100., 100., 5., 2., 3.).unwrap();
+        let map = IsoMap::fit(rect, 100., 100., 5., 2., 2., 3.).unwrap();
         let origin = Point::new(0., 0.);
         assert!(map.screen(Point::new(10., 0.), 0.).x > map.screen(origin, 0.).x);
         assert!(map.screen(Point::new(0., 10.), 0.).x < map.screen(origin, 0.).x);
         assert!(map.screen(origin, 5.).y < map.screen(origin, 2.).y);
+        let o = map.screen(origin, 2.);
+        let x = map.screen(Point::new(10., 0.), 2.) - o;
+        let y = map.screen(Point::new(0., 10.), 2.) - o;
+        assert!(
+            x.x * y.y - x.y * y.x < 0.,
+            "3D must preserve the front-facing XY orientation"
+        );
+        let elevated = IsoMap::fit(rect, 100., 100., 75., 72., 72., 3.).unwrap();
+        for z in [2., 3.5, 5.] {
+            for point in [
+                origin,
+                Point::new(100., 0.),
+                Point::new(100., 100.),
+                Point::new(0., 100.),
+            ] {
+                let a = map.screen(point, z);
+                assert!((a - elevated.screen(point, z + 70.)).length() < 0.001);
+                assert!(rect.expand(0.01).contains(a));
+            }
+        }
         assert_eq!(format_duration(59.5), "1 min 00 s");
     }
 }
