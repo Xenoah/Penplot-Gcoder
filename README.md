@@ -2,6 +2,14 @@
 
 SVG・DXF・画像を読み込み、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
+## v0.17.2：出力制限中の機種でも経路を確認
+
+P1S／Z未設定のAriesでも **Preview layout route** で経路順とペン上げを確認できます。高さ・速度は模式表示で、G-codeの生成・出力制限は維持します。
+
+[Windows x64 ZIP v0.17.2](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.17.2/Penplot-Gcoder-v0.17.2-Windows-x64.zip) · [変更内容](https://github.com/Xenoah/Penplot-Gcoder/blob/ee34e7ca291f7a898cd3620caddb3051a03442fc/docs/releases/v0.17.2.md) · [操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/ee34e7ca291f7a898cd3620caddb3051a03442fc/docs/WORKSPACE.ja.md)
+
+この版の専用スクリーンショットは未掲載です。基本表示の実画面は下のv0.17.1欄に掲載しています。
+
 ## v0.17.1：3Dの向きと紙面の高さを修正
 
 3Dを紙の表側から見下ろす向きへ修正し、文字の鏡像を解消しました。紙面を実測Draw Zに合わせ、描画線が紙から浮く問題も修正しています。Zの表示倍率を変えても描画線は紙面上に残り、G-codeの座標・速度・内容は変わりません。
