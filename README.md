@@ -2,7 +2,25 @@
 
 SVG・DXF・画像を読み込み、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
-## ダウンロード（v0.16.0）
+## ダウンロード（v0.17.0）
+
+[Windows x64 ZIP v0.17.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.17.0/Penplot-Gcoder-v0.17.0-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.17.0) ／ [操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/924b9ba054c70adda571379a674c283316fd2900/docs/WORKSPACE.ja.md)
+
+**再生に合わせてG-code一覧が滑らかに自動スクロールします。** 現在の命令を行番号と色付きハイライトで表示し、前後の行を確認できます。一覧をホイールやスクロールバーで手動閲覧すると追従だけが外れ、**Resume follow** で再生位置へ戻れます。
+
+広い画面では経路の右側、狭い画面では下側に一覧を表示。2D / 3D・速度変更・シークは同じ再生位置を共有し、Copy / Exportは常に生成済みファイル全体を扱います。
+
+[同一コミットのWindows/Linux CI](https://github.com/Xenoah/Penplot-Gcoder/actions/runs/46414507934)で全機能166件・GUIなし97件、fmt・Clippy・releaseビルドが成功。Linux実アプリで生成・再生・手動閲覧・追従復帰・3Dを確認しました。Windows実GUI、Linux保存ダイアログの完了、実機は未確認です。
+
+### v0.17.0 の Linux 実画面
+
+同梱の公開サンプル `alignment-card.svg` を使用した実アプリです。Windows版の画像ではありません。画像をクリックすると原寸で確認できます。
+
+[![v0.17.0 Linux実画面：現在行に追従するG-code一覧](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/924b9ba054c70adda571379a674c283316fd2900/docs/screenshots/studio-v0.17.0-linux-live-code.png)](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/924b9ba054c70adda571379a674c283316fd2900/docs/screenshots/studio-v0.17.0-linux-live-code.png)
+
+[![v0.17.0 Linux実画面：3Dの空走とG-code現在行](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/924b9ba054c70adda571379a674c283316fd2900/docs/screenshots/studio-v0.17.0-linux-3d-code.png)](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/924b9ba054c70adda571379a674c283316fd2900/docs/screenshots/studio-v0.17.0-linux-3d-code.png)
+
+## 旧版のダウンロード（v0.16.0）
 
 [Windows x64 ZIP v0.16.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.16.0/Penplot-Gcoder-v0.16.0-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.16.0) ／ [操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/bf6620a6b1de0d3b761c085a9c53c300717f7392/docs/WORKSPACE.ja.md)
 
