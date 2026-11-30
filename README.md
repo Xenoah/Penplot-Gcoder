@@ -8,6 +8,12 @@ SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリン�
 
 [Windows x64 ZIP v0.17.1](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.17.1/Penplot-Gcoder-v0.17.1-Windows-x64.zip) / [操作ガイド](docs/WORKSPACE.ja.md) / [変更内容と検証](docs/releases/v0.17.1.md)
 
+以下はv0.17.1のLinux実画面です。同梱の文字サンプルから取り出した公開パスを使用しています。
+
+![v0.17.1 Linux実画面：2Dの文字](docs/screenshots/studio-v0.17.1-linux-2d.png)
+
+![v0.17.1 Linux実画面：紙の表側から見た3Dの文字](docs/screenshots/studio-v0.17.1-linux-3d.png)
+
 ## v0.17.0：再生に合わせて流れるG-code一覧
 
 **Playすると、G-code一覧が現在の命令に合わせて自動スクロールします。** 行番号と色付きハイライトで前後の命令を確認できます。一覧を手動スクロールすると追従だけが外れ、**Resume follow** で再生位置へ戻れます。広い画面は経路の右、狭い画面は下に一覧を表示します。
