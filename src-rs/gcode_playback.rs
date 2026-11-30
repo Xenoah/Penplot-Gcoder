@@ -30,6 +30,16 @@ pub(crate) enum Kind {
     Dwell,
 }
 impl Kind {
+    pub const ALL: [Self; 5] = [
+        Self::Draw,
+        Self::Travel,
+        Self::Lift,
+        Self::Lower,
+        Self::Dwell,
+    ];
+    pub fn timeline_color(self) -> Color32 {
+        self.color(Color32::from_rgb(69, 128, 207))
+    }
     pub fn label(self) -> &'static str {
         match self {
             Self::Draw => "Draw",

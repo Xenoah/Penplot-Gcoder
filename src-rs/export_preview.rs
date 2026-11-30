@@ -70,6 +70,26 @@ fn route_paths(simulation: &Simulation) -> Vec<RoutePath> {
     paths
 }
 
+/// Exact time overlaps per phase, preserving total phase area at any resolution.
+fn timeline_bins(simulation: &Simulation, resolution: usize) -> Vec<[f64; 5]> {
+    if simulation.duration <= 0. || resolution == 0 {
+        return Vec::new();
+    }
+    let mut bins = vec![[0.; 5]; resolution];
+    let width = simulation.duration / resolution as f64;
+    for m in &simulation.moves {
+        let first = ((m.begin / width).floor() as usize).min(resolution - 1);
+        let end = ((m.end / width).ceil() as usize).min(resolution);
+        let phase = Kind::ALL.iter().position(|&k| k == m.kind).unwrap();
+        for (index, bin) in bins.iter_mut().enumerate().take(end).skip(first) {
+            let overlap =
+                (m.end.min((index + 1) as f64 * width) - m.begin.max(index as f64 * width)).max(0.);
+            bin[phase] += overlap;
+        }
+    }
+    bins
+}
+
 pub(crate) struct ExportInspection {
     pub(crate) path: Option<PathBuf>,
     pub(crate) revision: u64,
@@ -78,6 +98,7 @@ pub(crate) struct ExportInspection {
     pub(crate) layout_only: bool,
     simulation: Simulation,
     route_paths: Vec<RoutePath>,
+    timeline: Vec<[f64; 5]>,
     player: Player,
     view: View,
     isometric: bool,
@@ -107,6 +128,7 @@ impl ExportInspection {
             air_run,
             commands,
             layout_only: false,
+            timeline: timeline_bins(&simulation, 2000),
             route_paths: route_paths(&simulation),
             simulation,
             player,
@@ -146,6 +168,7 @@ impl ExportInspection {
         });
         let mut result = Self::new(None, revision, false, empty, profile);
         result.player = Player::new(simulation.duration);
+        result.timeline = timeline_bins(&simulation, 2000);
         result.route_paths = route_paths(&simulation);
         result.simulation = simulation;
         result.layout_only = true;
@@ -209,14 +232,8 @@ impl ExportInspection {
                 self.pause();
             }
             ui.label(format!("/ {}", format_duration(duration)));
-            for kind in [
-                Kind::Draw,
-                Kind::Travel,
-                Kind::Lift,
-                Kind::Lower,
-                Kind::Dwell,
-            ] {
-                ui.colored_label(kind.color(Color32::from_rgb(69, 128, 207)), kind.label());
+            for kind in Kind::ALL {
+                ui.colored_label(kind.timeline_color(), kind.label());
             }
         });
         let (response, painter) = ui.allocate_painter(
@@ -231,19 +248,24 @@ impl ExportInspection {
         let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
         painter.rect_filled(rect, 2., Color32::from_gray(50));
         if duration > 0. {
-            let stride = self.simulation.moves.len().div_ceil(2000).max(1);
-            for chunk in self.simulation.moves.chunks(stride) {
-                let m = &chunk[0];
-                let last = chunk.last().unwrap();
-                let x = |time: f64| rect.left() + rect.width() * (time / duration) as f32;
-                painter.rect_filled(
-                    Rect::from_min_max(
-                        Pos2::new(x(m.begin), rect.top()),
-                        Pos2::new(x(last.end).max(x(m.begin) + 0.5), rect.bottom()),
-                    ),
-                    0.,
-                    m.kind.color(m.color),
-                );
+            let bin_width = duration / self.timeline.len().max(1) as f64;
+            for (index, bin) in self.timeline.iter().enumerate() {
+                let left = rect.left() + rect.width() * index as f32 / self.timeline.len() as f32;
+                let right =
+                    rect.left() + rect.width() * (index + 1) as f32 / self.timeline.len() as f32;
+                let mut top = rect.top();
+                for (phase, seconds) in bin.iter().enumerate() {
+                    let bottom =
+                        (top + rect.height() * (seconds / bin_width) as f32).min(rect.bottom());
+                    if bottom > top {
+                        painter.rect_filled(
+                            Rect::from_min_max(Pos2::new(left, top), Pos2::new(right, bottom)),
+                            0.,
+                            Kind::ALL[phase].timeline_color(),
+                        );
+                    }
+                    top = bottom;
+                }
             }
             let x = rect.left() + rect.width() * (self.player.time / duration) as f32;
             painter.line_segment(
@@ -262,10 +284,7 @@ impl ExportInspection {
         if let Some(m) = self.simulation.current(self.player.time) {
             let p = m.position(self.player.time);
             ui.horizontal_wrapped(|ui| {
-                ui.colored_label(
-                    m.kind.color(Color32::from_rgb(117, 184, 244)),
-                    m.kind.label(),
-                );
+                ui.colored_label(m.kind.timeline_color(), m.kind.label());
                 if self.layout_only {
                     ui.monospace(format!("Path {}: X {:.3} Y {:.3} mm", m.line, p.x, p.y));
                 } else {
@@ -1088,6 +1107,39 @@ mod tests {
                     .is_empty()
             );
         }
+    }
+
+    #[test]
+    fn timeline_keeps_phase_durations_and_uses_legible_non_ink_colors() {
+        let profile = Profile::default();
+        let mut commands = String::from("G1 Z5 F600\nG1 X10 Y10 F600\n");
+        for _ in 0..4_000 {
+            commands.push_str("; INK #000000\nG1 Z2 F600\nG1 X20 Y10 F600\nG4 P100\nG1 Z5 F600\nG1 X10 Y10 F1200\n");
+        }
+        let sim = Simulation::from_commands(&commands, &profile, false);
+        assert!(sim.moves.len() > 10_000);
+        for resolution in [1, 17, 2000] {
+            let bins = timeline_bins(&sim, resolution);
+            for (phase, kind) in Kind::ALL.into_iter().enumerate() {
+                let expected: f64 = sim
+                    .moves
+                    .iter()
+                    .filter(|m| m.kind == kind)
+                    .map(|m| m.end - m.begin)
+                    .sum();
+                let actual: f64 = bins.iter().map(|b| b[phase]).sum();
+                assert!(
+                    (expected - actual).abs() < 1e-7,
+                    "{kind:?}: {expected} != {actual}"
+                );
+            }
+            let orange =
+                Simulation::from_commands(&commands.replace("#000000", "#D16814"), &profile, false);
+            assert_eq!(bins, timeline_bins(&orange, resolution));
+        }
+        assert_ne!(Kind::Draw.timeline_color(), Color32::BLACK);
+        assert_ne!(Kind::Draw.timeline_color(), Kind::Travel.timeline_color());
+        assert_eq!(Kind::Draw.timeline_color(), Color32::from_rgb(69, 128, 207));
     }
 
     #[test]
