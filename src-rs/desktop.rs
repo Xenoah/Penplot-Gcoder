@@ -928,8 +928,24 @@ impl Studio {
     }
 
     fn open_gcode_snapshot(&mut self, path: Option<PathBuf>, air_run: bool, output: Arc<Output>) {
-        let inspection = ExportInspection::new(path, self.revision, air_run, output, &self.profile);
-        self.export_inspection = Some(inspection);
+        if path.is_some()
+            && let Some(inspection) = &mut self.export_inspection
+            && !inspection.layout_only
+            && inspection.revision == self.revision
+            && inspection.air_run == air_run
+            && Arc::ptr_eq(&inspection.commands, &output)
+        {
+            // Saving this exact snapshot changes its destination, not the user's inspection.
+            inspection.path = path;
+        } else {
+            self.export_inspection = Some(ExportInspection::new(
+                path,
+                self.revision,
+                air_run,
+                output,
+                &self.profile,
+            ));
+        }
         self.show_gcode = true;
         self.switch_workspace(Workspace::Preview);
     }

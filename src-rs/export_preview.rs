@@ -1213,6 +1213,50 @@ mod tests {
     }
 
     #[test]
+    fn export_completion_preserves_inspection_but_new_generation_resets_it() {
+        let mut app = crate::Studio::default();
+        app.add_mark(vec![Point::new(10., 10.), Point::new(20., 20.)], false)
+            .unwrap();
+        app.rebuild();
+        app.request_generation(false);
+        let output = app.export_commands(false).unwrap();
+        let expected = output.gcode.clone();
+        let p = app.export_inspection.as_mut().unwrap();
+        p.player.time = p.simulation.duration * 0.4;
+        let time = p.player.time;
+        p.player.speed = 5.;
+        p.player.playing = true;
+        p.view.zoom = 3.;
+        p.view.shift = Vec2::new(7., 13.);
+        p.isometric = true;
+        p.z_exaggeration = 9.;
+        p.show_travel = true;
+        p.show_commands = false;
+        p.command_list.follow = false;
+        let saved = PathBuf::from("verified-export.GCODE");
+        app.open_gcode_snapshot(Some(saved.clone()), false, output.clone());
+        let p = app.export_inspection.as_ref().unwrap();
+        assert_eq!(p.path, Some(saved));
+        assert_eq!(p.player.time, time);
+        assert_eq!(p.player.speed, 5.);
+        assert!(p.player.playing);
+        assert_eq!(p.view.zoom, 3.);
+        assert_eq!(p.view.shift, Vec2::new(7., 13.));
+        assert!(p.isometric && p.show_travel);
+        assert!(!p.show_commands && !p.command_list.follow);
+        assert_eq!(p.z_exaggeration, 9.);
+        assert!(Arc::ptr_eq(&p.commands, &output));
+        assert_eq!(app.export_commands(false).unwrap().gcode, expected);
+        app.request_generation(false);
+        let p = app.export_inspection.as_ref().unwrap();
+        assert_eq!(p.path, None);
+        assert_eq!(p.view.zoom, 1.);
+        assert!(!p.player.playing && !p.isometric);
+        assert!(p.command_list.follow);
+        assert_eq!(p.player.time, p.simulation.duration);
+    }
+
+    #[test]
     fn zoom_bounds_and_isometric_axes_are_stable() {
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800., 600.));
         let mut v = View::default();
