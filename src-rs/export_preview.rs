@@ -11,7 +11,6 @@ use command_list::CommandList;
 pub(super) use playback::{Kind, Simulation};
 use playback::{Player, Position};
 
-const MAX_RENDER_SEGMENTS: usize = 24_000;
 const TRAVEL: Color32 = Color32::from_rgb(209, 104, 20);
 
 #[derive(Clone, Copy, Debug)]
@@ -39,6 +38,38 @@ impl View {
     }
 }
 
+/// Continuous world-space paths cached once; no segment is sampled away.
+struct RoutePath {
+    first_move: usize,
+    points: Vec<Position>,
+    kind: Kind,
+    color: Color32,
+}
+fn route_paths(simulation: &Simulation) -> Vec<RoutePath> {
+    let mut paths: Vec<RoutePath> = Vec::new();
+    for (index, m) in simulation.moves.iter().enumerate() {
+        if m.kind == Kind::Dwell {
+            continue;
+        }
+        if let Some(last) = paths.last_mut()
+            && last.first_move + last.points.len() - 1 == index
+            && last.kind == m.kind
+            && last.color == m.color
+            && last.points.last() == Some(&m.from)
+        {
+            last.points.push(m.to);
+        } else {
+            paths.push(RoutePath {
+                first_move: index,
+                points: vec![m.from, m.to],
+                kind: m.kind,
+                color: m.color,
+            });
+        }
+    }
+    paths
+}
+
 pub(crate) struct ExportInspection {
     pub(crate) path: Option<PathBuf>,
     pub(crate) revision: u64,
@@ -46,6 +77,7 @@ pub(crate) struct ExportInspection {
     pub(crate) commands: Arc<Output>,
     pub(crate) layout_only: bool,
     simulation: Simulation,
+    route_paths: Vec<RoutePath>,
     player: Player,
     view: View,
     isometric: bool,
@@ -75,6 +107,7 @@ impl ExportInspection {
             air_run,
             commands,
             layout_only: false,
+            route_paths: route_paths(&simulation),
             simulation,
             player,
             view: View::default(),
@@ -113,6 +146,7 @@ impl ExportInspection {
         });
         let mut result = Self::new(None, revision, false, empty, profile);
         result.player = Player::new(simulation.duration);
+        result.route_paths = route_paths(&simulation);
         result.simulation = simulation;
         result.layout_only = true;
         result.show_commands = false;
@@ -345,9 +379,6 @@ impl ExportInspection {
         } else {
             self.canvas(ui, height);
         }
-        if self.simulation.moves.len() > MAX_RENDER_SEGMENTS {
-            ui.small("Large route: drawing is sampled; playback timing, current position and exported G-code remain complete.");
-        }
     }
 
     fn commands_panel(&mut self, ui: &mut egui::Ui, height: f32) {
@@ -425,12 +456,6 @@ impl ExportInspection {
             Color32::from_rgb(250, 249, 241),
             Stroke::new(1., Color32::GRAY),
         ));
-        let stride = self
-            .simulation
-            .moves
-            .len()
-            .div_ceil(MAX_RENDER_SEGMENTS)
-            .max(1);
         let current = self.simulation.current(self.player.time);
         let show = |kind: Kind| kind != Kind::Travel || self.show_travel || self.air_run;
         let draw = |m: &playback::Motion, to: Position, color: Color32, width: f32| {
@@ -446,12 +471,31 @@ impl ExportInspection {
                 painter.line_segment([a, b], Stroke::new(width, color));
             }
         };
-        // Every sampled segment keeps its actual endpoints; never join gaps in the sample.
-        for m in self.simulation.moves.iter().step_by(stride) {
-            if m.end <= self.player.time {
-                draw(m, m.to, m.kind.color(m.color), 1.35);
-            } else {
-                draw(m, m.to, Color32::from_gray(210), 0.7);
+        let completed = self
+            .simulation
+            .moves
+            .partition_point(|m| m.end <= self.player.time);
+        for path in &self.route_paths {
+            if (!self.isometric && matches!(path.kind, Kind::Lift | Kind::Lower))
+                || !show(path.kind)
+            {
+                continue;
+            }
+            let count = completed
+                .saturating_sub(path.first_move)
+                .min(path.points.len() - 1);
+            let paint = |points: &[Position], color: Color32, width: f32| {
+                if points.len() < 2 {
+                    return;
+                }
+                let points: Vec<_> = points.iter().copied().map(map).collect();
+                if Rect::from_points(&points).expand(2.).intersects(rect) {
+                    painter.add(egui::Shape::line(points, Stroke::new(width, color)));
+                }
+            };
+            paint(&path.points[count..], Color32::from_gray(210), 0.7);
+            if count > 0 {
+                paint(&path.points[..=count], path.kind.color(path.color), 1.35);
             }
         }
         if let Some(m) = current {
@@ -988,6 +1032,61 @@ mod tests {
             app.rebuild();
             assert!(app.can_generate());
             assert!(app.export_commands(false).is_err());
+        }
+    }
+
+    #[test]
+    fn large_routes_keep_every_segment_and_never_join_pen_up_or_color_boundaries() {
+        let profile = Profile::default();
+        let stroke = |points, layer: &str| penplot::Stroke {
+            points,
+            layer: layer.into(),
+            closed: false,
+            filled: false,
+            group: 0,
+        };
+        let paths = vec![
+            stroke(
+                (0..48_001)
+                    .map(|i| Point::new(10. + i as f64 * 0.001, 10. + (i % 3) as f64 * 0.01))
+                    .collect(),
+                "#000000",
+            ),
+            stroke(vec![Point::new(65., 15.), Point::new(70., 15.)], "#D16814"),
+            stroke(vec![Point::new(70., 15.), Point::new(75., 20.)], "#377DE1"),
+        ];
+        let output = Arc::new(penplot::generate(&paths, &profile).unwrap());
+        let mut p = ExportInspection::new(None, 7, false, output, &profile);
+        assert!(p.simulation.moves.len() > 48_000);
+        for path in &p.route_paths {
+            for (offset, pair) in path.points.windows(2).enumerate() {
+                let m = &p.simulation.moves[path.first_move + offset];
+                assert_eq!(pair, [m.from, m.to]);
+                assert_eq!(path.kind, m.kind);
+                assert_eq!(path.color, m.color);
+            }
+        }
+        assert_eq!(
+            p.route_paths
+                .iter()
+                .map(|p| p.points.len() - 1)
+                .sum::<usize>(),
+            p.simulation
+                .moves
+                .iter()
+                .filter(|m| m.kind != Kind::Dwell)
+                .count()
+        );
+        assert!(p.route_paths.iter().any(|p| p.points.len() == 48_001));
+        let ctx = egui::Context::default();
+        for fraction in [0., 0.5, 1.] {
+            p.player
+                .seek(p.simulation.duration * fraction, p.simulation.duration);
+            let output = frame(&ctx, &mut p, vec![]);
+            assert!(
+                !ctx.tessellate(output.shapes, output.pixels_per_point)
+                    .is_empty()
+            );
         }
     }
 
