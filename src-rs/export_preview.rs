@@ -84,6 +84,9 @@ pub(super) fn tr(japanese: bool, text: &'static str) -> &'static str {
         "Review G-code" => "G-codeを確認",
         "Export G-code…" => "G-codeを書き出す…",
         "Changed — regenerate before export" => "変更あり：書き出す前に再生成してください",
+        "Unsupported G-code: playback unavailable at line" => {
+            "未対応のG-codeのため再生できません。該当行："
+        }
         _ => text,
     }
 }
@@ -271,6 +274,20 @@ impl ExportInspection {
     }
 
     pub(crate) fn playback_controls(&mut self, ui: &mut egui::Ui) {
+        if let Some(line) = self.simulation.unsupported_line {
+            self.pause();
+            ui.colored_label(
+                Color32::YELLOW,
+                format!(
+                    "{} {line}",
+                    tr(
+                        self.japanese,
+                        "Unsupported G-code: playback unavailable at line"
+                    )
+                ),
+            );
+            return;
+        }
         let duration = self.simulation.duration;
         self.player
             .advance(f64::from(ui.input(|i| i.stable_dt)), duration);
@@ -1418,6 +1435,29 @@ mod tests {
         let _ = frame(&ctx, &mut p, vec![]);
         assert_eq!(p.player.time, time);
         click(&ctx, &mut p, "Reset view");
+    }
+
+    #[test]
+    fn unsupported_commands_show_a_diagnostic_instead_of_partial_playback() {
+        let mut output = penplot::generate(
+            &[penplot::Stroke {
+                points: vec![Point::new(10., 10.), Point::new(20., 20.)],
+                closed: false,
+                filled: false,
+                group: 0,
+                layer: String::new(),
+            }],
+            &Profile::default(),
+        )
+        .unwrap();
+        output.gcode.push_str("G91\n");
+        let mut p = ExportInspection::new(None, 7, false, Arc::new(output), &Profile::default());
+        let ctx = egui::Context::default();
+        let shown = frame(&ctx, &mut p, vec![]);
+        assert!(shown.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.job.text.starts_with("Unsupported G-code:"))));
+        assert!(p.simulation.moves.is_empty());
+        assert_eq!(p.player.time, 0.);
+        assert!(p.route_paths.is_empty());
     }
 
     #[test]

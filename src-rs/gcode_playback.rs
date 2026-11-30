@@ -1,5 +1,6 @@
 //! Playback of this application's emitted absolute millimetre G1/G4 commands.
 //! The unknown initial carriage move is intentionally not assigned a duration.
+//! Unsupported commands/parameters reject playback instead of silently changing the coordinate contract.
 use eframe::egui::Color32;
 use penplot::{Origin, Point, Profile};
 use std::ops::Range;
@@ -96,6 +97,7 @@ pub(crate) struct Simulation {
     pub max_z: f64,
     pub min_z: f64,
     pub initial: Option<Position>,
+    pub unsupported_line: Option<usize>,
 }
 impl Simulation {
     pub fn from_commands(gcode: &str, profile: &Profile, air_run: bool) -> Self {
@@ -117,8 +119,9 @@ impl Simulation {
             max_z: up.max(paper_z),
             min_z: up.min(paper_z),
             initial: None,
+            unsupported_line: None,
         };
-        let (mut xy, mut z, mut feed) = (None::<Point>, None::<f64>, 0.);
+        let (mut px, mut py, mut z, mut feed) = (None::<f64>, None::<f64>, None::<f64>, 0.);
         let mut color = Color32::from_rgb(29, 60, 99);
         let mut start = 0;
         for (index, raw) in gcode.split_inclusive('\n').enumerate() {
@@ -131,41 +134,53 @@ impl Simulation {
                 }
                 continue;
             }
-            let mut words = line.split_ascii_whitespace();
-            let command = words.next().unwrap_or("");
-            if !matches!(command, "G1" | "G4") {
+            let code = line.split(';').next().unwrap_or("").trim();
+            if code.is_empty() {
                 continue;
+            }
+            let mut words = code.split_ascii_whitespace();
+            let command = words.next().unwrap_or("");
+            // Only modes and planner settings emitted by this application's validated generator.
+            if matches!(command, "G21" | "G90" | "M201" | "M203" | "M204" | "M84") {
+                continue;
+            }
+            if !matches!(command, "G1" | "G4") {
+                return result.reject(index + 1);
             }
             let mut x = None;
             let mut y = None;
             let mut next_z = None;
-            let mut dwell = 0.;
+            let mut dwell_ms = None;
+            let mut dwell_s = None;
             for word in words {
-                if word.starts_with(';') {
-                    break;
-                }
-                if word.len() < 2 {
-                    continue;
-                }
-                let Ok(value) = word[1..].parse::<f64>() else {
-                    continue;
+                let Some(value) = word
+                    .get(1..)
+                    .and_then(|n| n.parse::<f64>().ok())
+                    .filter(|n| n.is_finite())
+                else {
+                    return result.reject(index + 1);
                 };
-                if !value.is_finite() {
-                    continue;
-                }
-                match &word[..1] {
-                    "X" => x = Some(value + offset.x),
-                    "Y" => y = Some(value + offset.y),
-                    "Z" => next_z = Some(value),
-                    "F" => feed = value,
-                    "P" => dwell = value.max(0.) / 1000.,
-                    _ => {}
+                match (command, word.as_bytes()[0]) {
+                    ("G1", b'X') => x = Some(value + offset.x),
+                    ("G1", b'Y') => y = Some(value + offset.y),
+                    ("G1", b'Z') => next_z = Some(value),
+                    ("G1", b'F') if value > 0. => feed = value,
+                    ("G4", b'P') if value >= 0. => dwell_ms = Some(value / 1000.),
+                    ("G4", b'S') if value >= 0. => dwell_s = Some(value),
+                    _ => return result.reject(index + 1),
                 }
             }
-            let before = xy.zip(z).map(|(p, z)| Position { x: p.x, y: p.y, z });
+            if dwell_ms.is_some() && dwell_s.is_some() {
+                return result.reject(index + 1);
+            }
+            let dwell = dwell_ms.or(dwell_s).unwrap_or(0.);
+            let before = px.zip(py).zip(z).map(|((x, y), z)| Position { x, y, z });
             if command == "G1" {
-                if let (Some(x), Some(y)) = (x, y) {
-                    xy = Some(Point::new(x, y));
+                if let Some(value) = x {
+                    px = Some(value);
+                }
+                if let Some(value) = y {
+                    py = Some(value);
                 }
                 if let Some(value) = next_z {
                     z = Some(value);
@@ -173,7 +188,7 @@ impl Simulation {
                     result.min_z = result.min_z.min(value);
                 }
             }
-            let Some(to) = xy.zip(z).map(|(p, z)| Position { x: p.x, y: p.y, z }) else {
+            let Some(to) = px.zip(py).zip(z).map(|((x, y), z)| Position { x, y, z }) else {
                 continue;
             };
             result.initial.get_or_insert(to);
@@ -199,7 +214,7 @@ impl Simulation {
             } else {
                 0.
             };
-            if x.is_some() && y.is_some() {
+            if x.is_some() || y.is_some() {
                 if kind == Kind::Draw {
                     result.down_count += 1;
                 } else {
@@ -226,6 +241,16 @@ impl Simulation {
         }
         result
     }
+    fn reject(mut self, line: usize) -> Self {
+        self.moves.clear();
+        self.initial = None;
+        self.duration = 0.;
+        self.down_count = 0;
+        self.up_count = 0;
+        self.unsupported_line = Some(line);
+        self
+    }
+
     /// Ordered layout only: 1 mm/s, illustrative 3 mm lift, no machine commands.
     pub fn from_layout(strokes: &[penplot::Stroke], bed: Point) -> Self {
         let mut result = Self {
@@ -238,6 +263,7 @@ impl Simulation {
             max_z: 3.,
             min_z: 0.,
             initial: None,
+            unsupported_line: None,
         };
         let mut previous = None;
         for (index, stroke) in strokes.iter().enumerate() {
@@ -520,6 +546,48 @@ mod tests {
         p.advance(100., 30.);
         near(p.time, 30.);
         assert!(!p.playing);
+    }
+
+    #[test]
+    fn single_axis_moves_dwell_seconds_and_unicode_comments_are_safe() {
+        let gcode =
+            "G21\nG90\nG1 Z2 F60\nG1 X10\nG1 Y20\nG1 X12; note\nG1 Y23\nG4 S0.5\n; 画像\nG4 P250\n";
+        let s = Simulation::from_commands(gcode, &Profile::default(), false);
+        assert_eq!(s.unsupported_line, None);
+        assert_eq!(s.down_count, 2);
+        near(s.duration, 5.75);
+        near(s.position(s.duration).unwrap().x, 12.);
+        near(s.position(s.duration).unwrap().y, 23.);
+        assert_eq!(
+            s.moves.iter().map(|m| m.kind).collect::<Vec<_>>(),
+            [Kind::Draw, Kind::Draw, Kind::Dwell, Kind::Dwell]
+        );
+    }
+
+    #[test]
+    fn unsupported_modes_and_malformed_words_disable_the_entire_simulation() {
+        let prefix = "G1 Z2 F600\nG1 X10 Y10\nG1 X20 Y10\n";
+        for bad in [
+            "G0 X30",
+            "G91",
+            "G92 X0",
+            "G20",
+            "G2 X30 Y20 I1 J2",
+            "M206 X2",
+            "G1 日本語",
+            "G1 XNaN",
+            "G1 Xinf",
+            "G1 F0",
+            "G4 S1 P1000",
+            "G4 S-1",
+        ] {
+            let text = format!("{prefix}{bad}\nG1 X30 Y10\n");
+            let s = Simulation::from_commands(&text, &Profile::default(), false);
+            assert_eq!(s.unsupported_line, Some(4), "{bad}");
+            assert!(s.moves.is_empty());
+            assert!(s.position(0.).is_none());
+            near(s.duration, 0.);
+        }
     }
 
     #[test]
