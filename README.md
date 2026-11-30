@@ -2,6 +2,14 @@
 
 SVG・DXF・画像を読み込み、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
+## v0.17.3: 大きな経路を欠けずに表示
+
+24,000区間を超える経路でも区間を間引かず表示します。連続した同色・同種の移動をポリラインにまとめて保持し、ペン上げ・色変更・停止をまたいで線を接続しません。再生中は完了部分・未完了部分・現在位置を同じ全経路から描画します。
+
+[Windows x64 ZIP v0.17.3](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.17.3/Penplot-Gcoder-v0.17.3-Windows-x64.zip) | [Release notes](https://github.com/Xenoah/Penplot-Gcoder/blob/b1322171eb417db04315686def8b7d8cbef5edd6/docs/releases/v0.17.3.md) | [Guide](https://github.com/Xenoah/Penplot-Gcoder/blob/b1322171eb417db04315686def8b7d8cbef5edd6/docs/WORKSPACE.ja.md)
+
+この版の専用スクリーンショットは未掲載です。前版v0.17.1のLinux実画面を基本表示の参考として掲載しています。
+
 ## v0.17.2：出力制限中の機種でも経路を確認
 
 P1S／Z未設定のAriesでも **Preview layout route** で経路順とペン上げを確認できます。高さ・速度は模式表示で、G-codeの生成・出力制限は維持します。
