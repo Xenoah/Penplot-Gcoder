@@ -75,6 +75,8 @@ def main():
             files[name] = Path(name)
     for file in Path("docs/screenshots").glob("studio-v0.*.png"):
         files[str(file).replace("\\", "/")] = file
+    for file in Path("docs/screenshots").glob("*.md"):
+        files[str(file).replace("\\", "/")] = file
     files["docs/REVIEW-v0.16.0.ja.md"] = Path("docs/REVIEW-v0.16.0.ja.md")
     # Keep the release notes linked from the packaged README available offline.
     for file in Path("docs/releases").glob("*.md"):
