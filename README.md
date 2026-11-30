@@ -2,6 +2,14 @@
 
 SVG・DXF・画像を読み込み、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
+## v0.17.5: スクロールとズームの操作を分離
+
+Previewの通常ホイールはページのスクロールに使います。経路のズームはCtrl／Cmd＋ホイール、またはピンチで行い、カーソル位置を中心に拡大します。ドラッグ移動とReset viewは従来どおりです。
+
+[Windows x64 ZIP v0.17.5](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.17.5/Penplot-Gcoder-v0.17.5-Windows-x64.zip) | [Release notes](https://github.com/Xenoah/Penplot-Gcoder/blob/ba0df1c730325986b85acbda84dc793efc9ea7c1/docs/releases/v0.17.5.md) | [Guide](https://github.com/Xenoah/Penplot-Gcoder/blob/ba0df1c730325986b85acbda84dc793efc9ea7c1/docs/WORKSPACE.ja.md)
+
+この版の専用スクリーンショットは未掲載です。前版v0.17.1のLinux実画面を基本表示の参考として掲載しています。
+
 ## v0.17.4: タイムラインの視認性と時間割合
 
 Draw／Travel／Lift／Lower／Dwellを固定色で表示し、凡例と一致させました。黒やオレンジのインクでも動作を区別できます。各表示列に含まれる動作時間を合計して描画し、大きなファイルでも先頭命令だけで全体を塗る問題を解消しました。インク色は経路キャンバスに反映されます。
