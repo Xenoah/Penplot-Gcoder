@@ -342,7 +342,7 @@ impl ExportInspection {
                 self.view = View::default();
             }
             ui.label(format!("{:.0}%", self.view.zoom * 100.));
-            ui.weak("Wheel: zoom · Drag: pan");
+            ui.weak("Ctrl/Cmd+wheel or pinch: zoom · Wheel: scroll · Drag: pan");
             if self.isometric {
                 ui.label("Z exaggeration");
                 ui.add(
@@ -423,9 +423,10 @@ impl ExportInspection {
             self.canvas_rect = rect;
         }
         if let Some(pointer) = response.hover_pos() {
-            let scroll = ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta));
-            if scroll.y != 0. {
-                self.view.zoom_at(pointer, rect, scroll.y);
+            // egui separates Ctrl/Cmd-wheel and pinch from ordinary page scrolling.
+            let factor = ui.input(|i| i.zoom_delta());
+            if factor.is_finite() && factor > 0. && factor != 1. {
+                self.view.zoom_at(pointer, rect, factor.ln() * 450.);
             }
         }
         if response.dragged_by(egui::PointerButton::Primary)
@@ -725,7 +726,11 @@ mod tests {
             vec![egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
                 delta: Vec2::new(0., 90.),
-                modifiers: egui::Modifiers::NONE,
+                modifiers: egui::Modifiers {
+                    ctrl: true,
+                    command: true,
+                    ..egui::Modifiers::NONE
+                },
             }],
         );
         assert!(p.view.zoom > 1.);
@@ -1140,6 +1145,71 @@ mod tests {
         assert_ne!(Kind::Draw.timeline_color(), Color32::BLACK);
         assert_ne!(Kind::Draw.timeline_color(), Kind::Travel.timeline_color());
         assert_eq!(Kind::Draw.timeline_color(), Color32::from_rgb(69, 128, 207));
+    }
+
+    #[test]
+    fn ordinary_wheel_scrolls_small_preview_and_pinch_zooms_only_over_canvas() {
+        let ctx = egui::Context::default();
+        let mut p = inspection();
+        let run = |p: &mut ExportInspection, events| {
+            let mut offset = 0.;
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(650., 400.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let scroll = egui::ScrollArea::vertical()
+                            .max_height(190.)
+                            .show(ui, |ui| p.show(ui, 7));
+                        offset = scroll.state.offset.y;
+                    });
+                },
+            );
+            offset
+        };
+        run(&mut p, vec![]);
+        run(&mut p, vec![]);
+        let pointer = p.canvas_rect.left_top() + Vec2::new(40., 20.);
+        let mut offset = run(
+            &mut p,
+            vec![
+                egui::Event::PointerMoved(pointer),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0., -80.),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        for _ in 0..6 {
+            offset = run(&mut p, vec![]);
+        }
+        assert!(
+            offset > 0.,
+            "ordinary wheel must reach the parent scroll area"
+        );
+        assert_eq!(p.view.zoom, 1.);
+        // A native pinch event uses the same anchored zoom as Ctrl-wheel.
+        let _ = frame(&ctx, &mut p, vec![]);
+        let pointer = p.canvas_rect.center();
+        let _ = frame(
+            &ctx,
+            &mut p,
+            vec![egui::Event::PointerMoved(pointer), egui::Event::Zoom(1.5)],
+        );
+        assert!((p.view.zoom - 1.5).abs() < 0.001);
+        let _ = frame(
+            &ctx,
+            &mut p,
+            vec![
+                egui::Event::PointerMoved(Pos2::new(0., 0.)),
+                egui::Event::Zoom(2.),
+            ],
+        );
+        assert!((p.view.zoom - 1.5).abs() < 0.001);
     }
 
     #[test]
