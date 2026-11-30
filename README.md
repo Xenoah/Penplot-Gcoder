@@ -2,6 +2,14 @@
 
 SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
+## v0.17.10: Rust 1.97互換と配布ガイドの整備
+
+描画幅23箇所のf32型を明示し、文字経路処理のループを新しいClippyでも警告なしにしました。配布用Rustは1.90を維持し、CIにRust 1.97の検査を追加します。ZIPには現在版を含む全リリースノートとレビュー用SVGを同梱し、READMEからオフラインでも参照できます。
+
+[Windows x64 ZIP v0.17.10](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.17.10/Penplot-Gcoder-v0.17.10-Windows-x64.zip) | [Review status](docs/REVIEW-v0.16.0.ja.md) | [Release notes](docs/releases/v0.17.10.md) | [Guide](docs/WORKSPACE.ja.md)
+
+この版の実画面は公開前に更新予定です。現時点ではv0.17.1のLinux実画面を参考として掲載しています。
+
 ## v0.17.9: G-code読み取りの前提を明確化
 
 非ASCIIのパラメータでパニックする問題を修正し、片軸だけの絶対G1移動、行内コメント、G4 Sによる秒指定の待機に対応しました。未対応の命令・座標モード・不正な数値がある場合は、途中までの不正確な再生を取り消し、該当行を表示します。

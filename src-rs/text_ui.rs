@@ -418,7 +418,7 @@ fn outline_preview(ui: &mut egui::Ui, strokes: &[Stroke]) {
         for pair in stroke.points.windows(2) {
             painter.line_segment(
                 [at(pair[0]), at(pair[1])],
-                Ink::new(1.2, Color32::from_rgb(29, 60, 99)),
+                Ink::new(1.2f32, Color32::from_rgb(29, 60, 99)),
             );
         }
         if stroke.closed
@@ -426,7 +426,7 @@ fn outline_preview(ui: &mut egui::Ui, strokes: &[Stroke]) {
         {
             painter.line_segment(
                 [at(*a), at(*b)],
-                Ink::new(1.2, Color32::from_rgb(29, 60, 99)),
+                Ink::new(1.2f32, Color32::from_rgb(29, 60, 99)),
             );
         }
     }

@@ -257,7 +257,7 @@ pub fn run() -> Result<(), String> {
             visuals.extreme_bg_color = Color32::from_rgb(15, 20, 26);
             visuals.faint_bg_color = Color32::from_rgb(34, 44, 53);
             visuals.selection.bg_fill = Color32::from_rgb(47, 104, 98);
-            visuals.selection.stroke = Ink::new(1.0, ACCENT);
+            visuals.selection.stroke = Ink::new(1.0f32, ACCENT);
             cc.egui_ctx.set_visuals(visuals);
             cc.egui_ctx.style_mut(|style| {
                 style.spacing.item_spacing = egui::vec2(8.0, 7.0);
@@ -1885,7 +1885,7 @@ fn draw_placement_handles(painter: &egui::Painter, map: CanvasMap, bounds: [Poin
     let color = Color32::from_rgb(30, 125, 111);
     painter.add(egui::Shape::closed_line(
         points.to_vec(),
-        Ink::new(1.4, color),
+        Ink::new(1.4f32, color),
     ));
     match tool {
         Tool::Transform => {
@@ -1898,7 +1898,7 @@ fn draw_placement_handles(painter: &egui::Painter, map: CanvasMap, bounds: [Poin
             let handle = rotate_handle(points);
             painter.line_segment(
                 [points[2].lerp(points[3], 0.5), handle],
-                Ink::new(1.4, color),
+                Ink::new(1.4f32, color),
             );
             painter.circle_filled(handle, 5.0, color);
         }
@@ -2200,7 +2200,7 @@ impl Studio {
         painter.rect_stroke(
             paper_rect,
             0.0,
-            Ink::new(1.5, BED),
+            Ink::new(1.5f32, BED),
             egui::StrokeKind::Outside,
         );
         let area = self.profile.effective_area();
@@ -2213,7 +2213,7 @@ impl Studio {
             painter.rect_stroke(
                 map.rect(area),
                 0.0,
-                Ink::new(1.5, Color32::from_rgb(66, 143, 118)),
+                Ink::new(1.5f32, Color32::from_rgb(66, 143, 118)),
                 egui::StrokeKind::Inside,
             );
         }
@@ -2225,11 +2225,11 @@ impl Studio {
         let center = map.screen(origin);
         painter.line_segment(
             [center - egui::vec2(6.0, 0.0), center + egui::vec2(6.0, 0.0)],
-            Ink::new(1.5, Color32::DARK_RED),
+            Ink::new(1.5f32, Color32::DARK_RED),
         );
         painter.line_segment(
             [center - egui::vec2(0.0, 6.0), center + egui::vec2(0.0, 6.0)],
-            Ink::new(1.5, Color32::DARK_RED),
+            Ink::new(1.5f32, Color32::DARK_RED),
         );
         if !self.layers.iter().any(|layer| layer.visible)
             && self.error.is_none()
@@ -2293,7 +2293,7 @@ impl Studio {
         while (step as f32 * map.scale) < 13.0 || bed_x.max(bed_y) / step > 80.0 {
             step *= 2.0;
         }
-        let ink = Ink::new(1.0, GRID);
+        let ink = Ink::new(1.0f32, GRID);
         for i in 1..=(bed_x / step) as u32 {
             let x = f64::from(i) * step;
             painter.line_segment(
@@ -2346,7 +2346,7 @@ impl Studio {
                 && drag.is_none()
                 && let Some(last) = previous
             {
-                let ink = Ink::new(1.2, Color32::from_rgb(209, 114, 59));
+                let ink = Ink::new(1.2f32, Color32::from_rgb(209, 114, 59));
                 if let Some(curve) = curves.next_if(|curve| curve.destination_stroke == index) {
                     for points in curve.paper_points.windows(2) {
                         paint_dashes(
@@ -2371,10 +2371,10 @@ impl Studio {
                     Color32::BLACK,
                 )
             } else if self.grayscale_preview {
-                Ink::new(1.25, Color32::from_gray(65))
+                Ink::new(1.25f32, Color32::from_gray(65))
             } else if selected {
                 Ink::new(
-                    2.4,
+                    2.4f32,
                     if penplot::ink_rgb(&stroke.layer).is_some() {
                         color
                     } else {
@@ -2382,7 +2382,7 @@ impl Studio {
                     },
                 )
             } else {
-                Ink::new(1.7, color)
+                Ink::new(1.7f32, color)
             };
             let mut last = start;
             for &point in &stroke.points[1..] {
@@ -2444,7 +2444,7 @@ impl Studio {
             ui.ctx().request_repaint();
         } else {
             let points: Vec<_> = points.into_iter().map(|point| map.screen(point)).collect();
-            let ink = Ink::new(1.8, Color32::from_rgb(37, 139, 121));
+            let ink = Ink::new(1.8f32, Color32::from_rgb(37, 139, 121));
             if closed {
                 painter.add(egui::Shape::closed_line(points, ink));
             } else {

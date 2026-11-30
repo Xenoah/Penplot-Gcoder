@@ -370,7 +370,7 @@ impl ExportInspection {
             let x = rect.left() + rect.width() * (self.player.time / duration) as f32;
             painter.line_segment(
                 [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                Stroke::new(2., Color32::WHITE),
+                Stroke::new(2.0f32, Color32::WHITE),
             );
             if (response.clicked() || response.dragged())
                 && let Some(pos) = response.interact_pointer_pos()
@@ -598,7 +598,7 @@ impl ExportInspection {
         painter.add(egui::Shape::convex_polygon(
             corners.map(map).to_vec(),
             Color32::from_rgb(250, 249, 241),
-            Stroke::new(1., Color32::GRAY),
+            Stroke::new(1.0f32, Color32::GRAY),
         ));
         let current = self.simulation.current(self.player.time);
         let show = |kind: Kind| kind != Kind::Travel || self.show_travel || self.air_run;
@@ -656,11 +656,11 @@ impl ExportInspection {
                             ..p
                         }),
                     ],
-                    Stroke::new(1., Color32::from_gray(130)),
+                    Stroke::new(1.0f32, Color32::from_gray(130)),
                 );
             }
             painter.circle_filled(tip, 4.5, Color32::from_rgb(232, 72, 60));
-            painter.circle_stroke(tip, 5., Stroke::new(1.2, Color32::WHITE));
+            painter.circle_stroke(tip, 5., Stroke::new(1.2f32, Color32::WHITE));
         }
         painter.text(
             rect.left_top() + Vec2::new(8., 6.),

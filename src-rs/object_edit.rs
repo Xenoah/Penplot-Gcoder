@@ -99,7 +99,7 @@ fn layer_eye(ui: &mut egui::Ui, visible: bool) -> egui::Response {
     });
     let pos = response.rect.center();
     let painter = ui.painter();
-    let ink = Ink::new(1.35, ui.style().interact(&response).text_color());
+    let ink = Ink::new(1.35f32, ui.style().interact(&response).text_color());
     let p = |x, y| pos + egui::vec2(x, y);
     painter.add(egui::Shape::closed_line(
         vec![
@@ -226,14 +226,14 @@ fn layer_row(ui: &mut egui::Ui, index: usize, layer: &Layer, selected: bool) -> 
     for (line, color) in preview.lines.iter() {
         painter.line_segment(
             line.map(|p| thumb.center() + p.to_vec2() * 17.),
-            Ink::new(1.35, *color),
+            Ink::new(1.35f32, *color),
         );
     }
     painter.rect_stroke(
         thumb,
         1.,
         Ink::new(
-            1.,
+            1.0f32,
             if selected {
                 ui.visuals().selection.stroke.color
             } else {

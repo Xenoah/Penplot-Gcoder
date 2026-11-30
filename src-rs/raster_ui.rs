@@ -433,7 +433,7 @@ fn preview_outlines(ui: &mut egui::Ui, strokes: &[Stroke]) {
         .min(f64::from(rect.height() - 16.0) / (maxy - miny).max(1e-9));
     let center = rect.center();
     for stroke in strokes {
-        let ink = Ink::new(1.0, route_color(&stroke.layer));
+        let ink = Ink::new(1.0f32, route_color(&stroke.layer));
         let mut coords: Vec<_> = stroke
             .points
             .iter()

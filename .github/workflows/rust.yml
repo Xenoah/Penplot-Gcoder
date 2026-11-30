@@ -45,3 +45,10 @@ jobs:
           name: ${{ steps.package-name.outputs.name }}
           path: ${{ steps.package-name.outputs.name }}.zip
           if-no-files-found: error
+  future-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.97.0 --profile minimal --component clippy
+      - run: cargo +1.97.0 clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo +1.97.0 test --locked --all-features

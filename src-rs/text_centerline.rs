@@ -78,10 +78,7 @@ fn prune(edges: &mut [Edge], adj: &[Vec<usize>], radii: &[f64]) {
             let mut previous = usize::MAX;
             let mut chain = Vec::new();
             let mut length = 0.;
-            loop {
-                let Some(&e) = adj[v].iter().find(|&&e| e != previous && edges[e].active) else {
-                    break;
-                };
+            while let Some(&e) = adj[v].iter().find(|&&e| e != previous && edges[e].active) {
                 chain.push(e);
                 length += edges[e].length;
                 v = edges[e].other(v);

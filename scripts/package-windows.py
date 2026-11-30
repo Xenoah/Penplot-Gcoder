@@ -75,6 +75,12 @@ def main():
             files[name] = Path(name)
     for file in Path("docs/screenshots").glob("studio-v0.*.png"):
         files[str(file).replace("\\", "/")] = file
+    files["docs/REVIEW-v0.16.0.ja.md"] = Path("docs/REVIEW-v0.16.0.ja.md")
+    # Keep the release notes linked from the packaged README available offline.
+    for file in Path("docs/releases").glob("*.md"):
+        files[str(file).replace("\\", "/")] = file
+    for file in Path("examples").glob("review-*.svg"):
+        files[str(file).replace("\\", "/")] = file
     docs = {name: file.read_bytes() for name, file in files.items()}
     version = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
     docs["VERSION.txt"] = f"Penplot-Gcoder v{version}\nTarget: {target}\n".encode("utf-8")

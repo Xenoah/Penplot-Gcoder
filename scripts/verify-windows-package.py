@@ -11,6 +11,7 @@ with zipfile.ZipFile(archive) as bundle:
     assert bundle.testzip() is None, 'ZIP CRC failure'
     assert bundle.read('SOURCE_COMMIT.txt').decode().strip() == expected_sha
     assert bundle.read('VERSION.txt').decode().splitlines() == [f'Penplot-Gcoder v{version}', 'Target: x86_64-pc-windows-msvc']
+    assert bundle.read(f'docs/releases/v{version}.md'), 'Missing current release notes'
     for name in ['penplot.exe', 'penplot-studio.exe']:
         exe = bundle.read(name)
         assert exe[:2] == b'MZ', name
