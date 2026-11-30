@@ -1,4 +1,5 @@
 //! Virtualized, read-only source listing synchronized with the playback cursor.
+use super::tr;
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Vec2};
 use std::ops::Range;
 
@@ -6,6 +7,7 @@ pub(super) struct CommandList {
     lines: Vec<Range<usize>>,
     max_bytes: usize,
     pub(super) follow: bool,
+    pub(super) japanese: bool,
     offset: f32,
     #[cfg(test)]
     pub(super) viewport: Rect,
@@ -32,6 +34,7 @@ impl CommandList {
             lines,
             max_bytes,
             follow: true,
+            japanese: false,
             offset: 0.,
             #[cfg(test)]
             viewport: Rect::NOTHING,
@@ -55,14 +58,23 @@ impl CommandList {
         ui.horizontal_wrapped(|ui| {
             ui.strong("G-code");
             ui.weak(current.map_or_else(
-                || format!("{} lines", self.lines.len()),
+                || {
+                    if self.japanese {
+                        format!("{} 行", self.lines.len())
+                    } else {
+                        format!("{} lines", self.lines.len())
+                    }
+                },
                 |line| format!("{} / {}", line + 1, self.lines.len()),
             ));
         });
         ui.horizontal(|ui| {
-            ui.checkbox(&mut self.follow, "Follow playback");
+            ui.checkbox(&mut self.follow, tr(self.japanese, "Follow playback"));
             if ui
-                .add_enabled(!self.follow, egui::Button::new("Resume follow").small())
+                .add_enabled(
+                    !self.follow,
+                    egui::Button::new(tr(self.japanese, "Resume follow")).small(),
+                )
                 .clicked()
             {
                 self.follow = true;

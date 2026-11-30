@@ -1,4 +1,5 @@
 //! Workspaces change presentation only; document, camera and import transactions live in Studio.
+use super::export_preview::tr;
 use super::*;
 
 #[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
@@ -125,16 +126,18 @@ impl Studio {
                 WorkflowAction::Import => "Add artwork…",
                 WorkflowAction::Edit => "Continue to Edit",
                 WorkflowAction::FinishImport => "Finish image import",
-                WorkflowAction::Generate if self.export_inspection.is_some() => "Regenerate G-code",
-                WorkflowAction::Generate => "Generate G-code",
-                WorkflowAction::Layout => "Preview layout route",
-                WorkflowAction::Review if self.profile.export_blocker().is_some() => {
-                    "Review layout route"
+                WorkflowAction::Generate if self.export_inspection.is_some() => {
+                    tr(self.japanese, "Regenerate G-code")
                 }
-                WorkflowAction::Review => "Review G-code",
-                WorkflowAction::Export => "Export G-code…",
+                WorkflowAction::Generate => tr(self.japanese, "Generate G-code"),
+                WorkflowAction::Layout => tr(self.japanese, "Preview layout route"),
+                WorkflowAction::Review if self.profile.export_blocker().is_some() => {
+                    tr(self.japanese, "Review layout route")
+                }
+                WorkflowAction::Review => tr(self.japanese, "Review G-code"),
+                WorkflowAction::Export => tr(self.japanese, "Export G-code…"),
                 WorkflowAction::Wait(label) => label,
-                WorkflowAction::Blocked => "Generate G-code",
+                WorkflowAction::Blocked => tr(self.japanese, "Generate G-code"),
             };
             let enabled = !matches!(action, WorkflowAction::Wait(_) | WorkflowAction::Blocked);
             let response = ui.add_enabled(
@@ -179,10 +182,16 @@ impl Studio {
         {
             ui.colored_label(
                 WARN,
-                "Layout preview only. Machine G-code export is still blocked.",
+                tr(
+                    self.japanese,
+                    "Layout preview only. Machine G-code export is still blocked.",
+                ),
             );
         } else if self.export_inspection.is_some() && !self.can_export(self.air_first) {
-            ui.colored_label(WARN, "Changed — regenerate before export");
+            ui.colored_label(
+                WARN,
+                tr(self.japanese, "Changed — regenerate before export"),
+            );
         }
     }
 
@@ -370,9 +379,13 @@ impl Studio {
 
     fn preview_workspace(&mut self, ui: &mut egui::Ui) {
         if let Some(reason) = self.profile.export_blocker() {
-            ui.heading("G-code Preview");
+            ui.heading(tr(self.japanese, "G-code Preview"));
             ui.colored_label(super::WARN, reason);
-            if self.can_inspect_layout() && ui.button("Preview layout route").clicked() {
+            if self.can_inspect_layout()
+                && ui
+                    .button(tr(self.japanese, "Preview layout route"))
+                    .clicked()
+            {
                 self.inspect_layout();
             }
             if !self
@@ -380,17 +393,18 @@ impl Studio {
                 .as_ref()
                 .is_some_and(|i| i.layout_only)
             {
-                ui.label("Preview the ordered layout route when planning finishes. Machine commands remain unavailable.");
+                ui.label(tr(self.japanese, "Preview the ordered layout route when planning finishes. Machine commands remain unavailable."));
                 return;
             }
         }
         ui.horizontal_wrapped(|ui| {
-            ui.heading("G-code Preview");
-            if ui.button("Back to Edit").clicked() {
+            ui.heading(tr(self.japanese, "G-code Preview"));
+            if ui.button(tr(self.japanese, "Back to Edit")).clicked() {
                 self.switch_workspace(Workspace::Edit);
             }
         });
         if let Some(inspection) = &mut self.export_inspection {
+            inspection.japanese = self.japanese;
             egui::ScrollArea::vertical()
                 .id_salt("gcode_workspace")
                 .show(ui, |ui| {
@@ -398,8 +412,11 @@ impl Studio {
                     inspection.show(ui, self.revision);
                 });
         } else {
-            ui.label("Import or draw artwork, then click Generate G-code.");
-            ui.small("Review the generated commands here, then use Export G-code. Edits require a new generation.");
+            ui.label(tr(
+                self.japanese,
+                "Import or draw artwork, then click Generate G-code.",
+            ));
+            ui.small(tr(self.japanese, "Review the generated commands here, then use Export G-code. Edits require a new generation."));
         }
     }
 

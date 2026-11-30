@@ -325,6 +325,7 @@ impl Studio {
                 if let Some(inspection) = &mut self.export_inspection
                     && (self.profile.export_blocker().is_none() || inspection.layout_only)
                 {
+                    inspection.japanese = self.japanese;
                     inspection.playback_controls(ui);
                 }
                 ui.small(&self.status);

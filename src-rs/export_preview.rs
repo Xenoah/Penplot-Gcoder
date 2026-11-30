@@ -11,6 +11,83 @@ use command_list::CommandList;
 pub(super) use playback::{Kind, Simulation};
 use playback::{Player, Position};
 
+pub(super) fn tr(japanese: bool, text: &'static str) -> &'static str {
+    if !japanese {
+        return text;
+    }
+    match text {
+        "Layout route preview - no G-code" => "レイアウト経路プレビュー（G-codeなし）",
+        "Exported air-run G-code" => "保存済みエアランG-code",
+        "Exported plot G-code" => "保存済み描画G-code",
+        "Generated air-run G-code" => "生成済みエアランG-code",
+        "Generated plot G-code" => "生成済み描画G-code",
+        "Pause" => "一時停止",
+        "Play" => "再生",
+        "Start" => "先頭",
+        "End" => "末尾",
+        "Draw" => "描画",
+        "Travel" => "空走",
+        "Lift" => "上昇",
+        "Lower" => "下降",
+        "Dwell" => "待機",
+        "Line" => "行",
+        "Path" => "経路",
+        "Paper" => "紙上",
+        "mm draw" => "mm 描画",
+        "mm travel" => "mm 空走",
+        "playback" => "再生時間",
+        "pen-down" => "描画区間",
+        "pen-up XY segments" => "空走XY区間",
+        "Snapshot of earlier commands. Current workspace changes are not shown here." => {
+            "以前のスナップショットです。現在の編集内容は反映されていません。"
+        }
+        "Layout route (illustrative)" => "レイアウト経路（模式表示）",
+        "Air run: pen raised" => "エアラン：ペン上げ",
+        "Generated plot" => "生成済み描画",
+        "Layout only: 1 mm/s animation and 3 mm illustrative lifts. Not machine height or run time. No G-code or export." => {
+            "レイアウト専用：1 mm/s・リフト3 mmの模式表示です。実機の高さ・加工時間ではありません。G-codeの生成・出力はできません。"
+        }
+        "Commanded motion + dwell. Unknown initial XY/Z moves, acceleration and firmware limits are not simulated; no collision check." => {
+            "指令移動と待機を再生します。開始位置不明のXY／Z移動、加減速、ファームウェアの制限、干渉判定は再現しません。"
+        }
+        "Reset view" => "表示をリセット",
+        "Ctrl/Cmd+wheel or pinch: zoom · Wheel: scroll · Drag: pan" => {
+            "Ctrl/Cmd＋ホイール・ピンチ：ズーム／ホイール：スクロール／ドラッグ：移動"
+        }
+        "Z exaggeration" => "Z表示倍率",
+        "Show pen-up moves" => "空走を表示",
+        "Orange: pen up" => "オレンジ：ペン上げ",
+        "Show G-code text" => "G-code一覧を表示",
+        "Copy entire file" => "コード全文をコピー",
+        "3D layout - illustrative lifts" => "3Dレイアウト（模式リフト）",
+        "3D commanded XYZ" => "3D 指令XYZ",
+        "Follow playback" => "再生に追従",
+        "Resume follow" => "追従を再開",
+        "G-code Preview" => "G-codeプレビュー",
+        "Back to Edit" => "Editへ戻る",
+        "Preview layout route" => "レイアウト経路を確認",
+        "Review layout route" => "レイアウト経路を表示",
+        "Layout preview only. Machine G-code export is still blocked." => {
+            "レイアウト確認専用です。実機用G-codeの出力は制限されています。"
+        }
+        "Preview the ordered layout route when planning finishes. Machine commands remain unavailable." => {
+            "経路計算後に順序を確認できます。実機用の命令は生成しません。"
+        }
+        "Import or draw artwork, then click Generate G-code." => {
+            "図面の取り込み・編集後に「G-codeを生成」を押してください。"
+        }
+        "Review the generated commands here, then use Export G-code. Edits require a new generation." => {
+            "ここで生成結果を確認してから「G-codeを書き出す」へ進みます。編集後は再生成が必要です。"
+        }
+        "Regenerate G-code" => "G-codeを再生成",
+        "Generate G-code" => "G-codeを生成",
+        "Review G-code" => "G-codeを確認",
+        "Export G-code…" => "G-codeを書き出す…",
+        "Changed — regenerate before export" => "変更あり：書き出す前に再生成してください",
+        _ => text,
+    }
+}
+
 const TRAVEL: Color32 = Color32::from_rgb(209, 104, 20);
 
 #[derive(Clone, Copy, Debug)]
@@ -96,6 +173,7 @@ pub(crate) struct ExportInspection {
     pub(crate) air_run: bool,
     pub(crate) commands: Arc<Output>,
     pub(crate) layout_only: bool,
+    pub(crate) japanese: bool,
     simulation: Simulation,
     route_paths: Vec<RoutePath>,
     timeline: Vec<[f64; 5]>,
@@ -128,6 +206,7 @@ impl ExportInspection {
             air_run,
             commands,
             layout_only: false,
+            japanese: false,
             timeline: timeline_bins(&simulation, 2000),
             route_paths: route_paths(&simulation),
             simulation,
@@ -178,13 +257,13 @@ impl ExportInspection {
     }
     pub(crate) fn title(&self) -> &'static str {
         if self.layout_only {
-            return "Layout route preview - no G-code";
+            return tr(self.japanese, "Layout route preview - no G-code");
         }
         match (self.path.is_some(), self.air_run) {
-            (true, true) => "Exported air-run G-code",
-            (true, false) => "Exported plot G-code",
-            (false, true) => "Generated air-run G-code",
-            (false, false) => "Generated plot G-code",
+            (true, true) => tr(self.japanese, "Exported air-run G-code"),
+            (true, false) => tr(self.japanese, "Exported plot G-code"),
+            (false, true) => tr(self.japanese, "Generated air-run G-code"),
+            (false, false) => tr(self.japanese, "Generated plot G-code"),
         }
     }
     pub(crate) fn pause(&mut self) {
@@ -199,16 +278,20 @@ impl ExportInspection {
             if ui
                 .add_enabled(
                     duration > 0.,
-                    egui::Button::new(if self.player.playing { "Pause" } else { "Play" }),
+                    egui::Button::new(if self.player.playing {
+                        tr(self.japanese, "Pause")
+                    } else {
+                        tr(self.japanese, "Play")
+                    }),
                 )
                 .clicked()
             {
                 self.player.toggle(duration);
             }
-            if ui.button("Start").clicked() {
+            if ui.button(tr(self.japanese, "Start")).clicked() {
                 self.player.seek(0., duration);
             }
-            if ui.button("End").clicked() {
+            if ui.button(tr(self.japanese, "End")).clicked() {
                 self.player.seek(duration, duration);
             }
             egui::ComboBox::from_id_salt("gcode_playback_speed")
@@ -233,7 +316,7 @@ impl ExportInspection {
             }
             ui.label(format!("/ {}", format_duration(duration)));
             for kind in Kind::ALL {
-                ui.colored_label(kind.timeline_color(), kind.label());
+                ui.colored_label(kind.timeline_color(), kind.label(self.japanese));
             }
         });
         let (response, painter) = ui.allocate_painter(
@@ -284,18 +367,23 @@ impl ExportInspection {
         if let Some(m) = self.simulation.current(self.player.time) {
             let p = m.position(self.player.time);
             ui.horizontal_wrapped(|ui| {
-                ui.colored_label(m.kind.timeline_color(), m.kind.label());
+                ui.colored_label(m.kind.timeline_color(), m.kind.label(self.japanese));
                 if self.layout_only {
                     ui.monospace(format!("Path {}: X {:.3} Y {:.3} mm", m.line, p.x, p.y));
                 } else {
                     ui.monospace(format!(
-                        "Line {}: {}",
+                        "{} {}: {}",
+                        tr(self.japanese, "Line"),
                         m.line,
                         &self.commands.gcode[m.source.clone()]
                     ));
                     ui.monospace(format!(
-                        "Paper X {:.3}  Y {:.3}  Z {:.3} mm · F {:.3} mm/min",
-                        p.x, p.y, p.z, m.feed
+                        "{} X {:.3}  Y {:.3}  Z {:.3} mm · F {:.3} mm/min",
+                        tr(self.japanese, "Paper"),
+                        p.x,
+                        p.y,
+                        p.z,
+                        m.feed
                     ));
                 }
             });
@@ -311,25 +399,31 @@ impl ExportInspection {
             ui.label(path.display().to_string());
         }
         if self.revision != current_revision {
-            ui.small("Snapshot of earlier commands. Current workspace changes are not shown here.");
+            ui.small(tr(
+                self.japanese,
+                "Snapshot of earlier commands. Current workspace changes are not shown here.",
+            ));
         }
         ui.label(format!(
-            "{} · {:.1} mm draw · {:.1} mm travel · playback {}",
+            "{} · {:.1} {} · {:.1} {} · {} {}",
             if self.layout_only {
-                "Layout route (illustrative)"
+                tr(self.japanese, "Layout route (illustrative)")
             } else if self.air_run {
-                "Air run: pen raised"
+                tr(self.japanese, "Air run: pen raised")
             } else {
-                "Generated plot"
+                tr(self.japanese, "Generated plot")
             },
             self.commands.draw_mm,
+            tr(self.japanese, "mm draw"),
             self.commands.travel_mm,
+            tr(self.japanese, "mm travel"),
+            tr(self.japanese, "playback"),
             format_duration(self.simulation.duration)
         ));
         if self.layout_only {
-            ui.colored_label(Color32::YELLOW, "Layout only: 1 mm/s animation and 3 mm illustrative lifts. Not machine height or run time. No G-code or export.");
+            ui.colored_label(Color32::YELLOW, tr(self.japanese, "Layout only: 1 mm/s animation and 3 mm illustrative lifts. Not machine height or run time. No G-code or export."));
         } else {
-            ui.small("Commanded motion + dwell. Unknown initial XY/Z moves, acceleration and firmware limits are not simulated; no collision check.");
+            ui.small(tr(self.japanese, "Commanded motion + dwell. Unknown initial XY/Z moves, acceleration and firmware limits are not simulated; no collision check."));
         }
         ui.horizontal_wrapped(|ui| {
             let before = self.isometric;
@@ -338,13 +432,16 @@ impl ExportInspection {
             if before != self.isometric {
                 self.view = View::default();
             }
-            if ui.button("Reset view").clicked() {
+            if ui.button(tr(self.japanese, "Reset view")).clicked() {
                 self.view = View::default();
             }
             ui.label(format!("{:.0}%", self.view.zoom * 100.));
-            ui.weak("Ctrl/Cmd+wheel or pinch: zoom · Wheel: scroll · Drag: pan");
+            ui.weak(tr(
+                self.japanese,
+                "Ctrl/Cmd+wheel or pinch: zoom · Wheel: scroll · Drag: pan",
+            ));
             if self.isometric {
-                ui.label("Z exaggeration");
+                ui.label(tr(self.japanese, "Z exaggeration"));
                 ui.add(
                     egui::DragValue::new(&mut self.z_exaggeration)
                         .range(1.0..=12.0)
@@ -355,20 +452,29 @@ impl ExportInspection {
         });
         ui.horizontal_wrapped(|ui| {
             if !self.air_run {
-                ui.checkbox(&mut self.show_travel, "Show pen-up moves");
+                ui.checkbox(
+                    &mut self.show_travel,
+                    tr(self.japanese, "Show pen-up moves"),
+                );
             }
             if self.show_travel || self.air_run {
-                ui.colored_label(TRAVEL, "Orange: pen up");
+                ui.colored_label(TRAVEL, tr(self.japanese, "Orange: pen up"));
             }
             if !self.layout_only {
-                ui.checkbox(&mut self.show_commands, "Show G-code text");
-                if ui.button("Copy entire file").clicked() {
+                ui.checkbox(
+                    &mut self.show_commands,
+                    tr(self.japanese, "Show G-code text"),
+                );
+                if ui.button(tr(self.japanese, "Copy entire file")).clicked() {
                     ui.ctx().copy_text(self.commands.gcode.clone());
                 }
             }
             ui.small(format!(
-                "{} pen-down · {} pen-up XY segments",
-                self.simulation.down_count, self.simulation.up_count
+                "{} {} · {} {}",
+                self.simulation.down_count,
+                tr(self.japanese, "pen-down"),
+                self.simulation.up_count,
+                tr(self.japanese, "pen-up XY segments")
             ));
         });
         let height = (ui.available_height() - 22.).clamp(220., 900.);
@@ -402,6 +508,7 @@ impl ExportInspection {
 
     fn commands_panel(&mut self, ui: &mut egui::Ui, height: f32) {
         let current = self.simulation.current(self.player.time);
+        self.command_list.japanese = self.japanese;
         self.command_list.show(
             ui,
             &self.commands.gcode,
@@ -546,9 +653,9 @@ impl ExportInspection {
                 bed.x,
                 bed.y,
                 if self.layout_only && self.isometric {
-                    "3D layout - illustrative lifts"
+                    tr(self.japanese, "3D layout - illustrative lifts")
                 } else if self.isometric {
-                    "3D commanded XYZ"
+                    tr(self.japanese, "3D commanded XYZ")
                 } else {
                     "+Y ↑"
                 }
@@ -1282,6 +1389,35 @@ mod tests {
         p.pause();
         run(&mut p, 500.);
         assert!((p.player.time - baseline - 2.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn japanese_preview_controls_follow_language_without_resetting_playback() {
+        let ctx = egui::Context::default();
+        let mut p = inspection();
+        p.japanese = true;
+        click(&ctx, &mut p, "再生");
+        assert!(p.player.playing);
+        click(&ctx, &mut p, "一時停止");
+        assert!(!p.player.playing);
+        let output = frame(&ctx, &mut p, vec![]);
+        let labels: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(labels.contains(&"表示をリセット"));
+        assert!(labels.contains(&"再生に追従"));
+        assert!(labels.contains(&"描画"));
+        assert!(!labels.contains(&"Reset view"));
+        let time = p.player.time;
+        p.japanese = false;
+        let _ = frame(&ctx, &mut p, vec![]);
+        assert_eq!(p.player.time, time);
+        click(&ctx, &mut p, "Reset view");
     }
 
     #[test]

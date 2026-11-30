@@ -40,14 +40,17 @@ impl Kind {
     pub fn timeline_color(self) -> Color32 {
         self.color(Color32::from_rgb(69, 128, 207))
     }
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Draw => "Draw",
-            Self::Travel => "Travel",
-            Self::Lift => "Lift",
-            Self::Lower => "Lower",
-            Self::Dwell => "Dwell",
-        }
+    pub fn label(self, japanese: bool) -> &'static str {
+        super::tr(
+            japanese,
+            match self {
+                Self::Draw => "Draw",
+                Self::Travel => "Travel",
+                Self::Lift => "Lift",
+                Self::Lower => "Lower",
+                Self::Dwell => "Dwell",
+            },
+        )
     }
     pub fn color(self, ink: Color32) -> Color32 {
         match self {

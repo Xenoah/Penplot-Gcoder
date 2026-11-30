@@ -2142,7 +2142,7 @@ dependencies = [
 
 [[package]]
 name = "penplot-gcoder"
-version = "0.17.7"
+version = "0.17.8"
 dependencies = [
  "boostvoronoi",
  "eframe",
