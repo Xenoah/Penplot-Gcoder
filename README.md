@@ -4,11 +4,19 @@ SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリン�
 
 ## v0.17.10: Rust 1.97互換と配布ガイドの整備
 
-描画幅23箇所のf32型を明示し、文字経路処理のループを新しいClippyでも警告なしにしました。配布用Rustは1.90を維持し、CIにRust 1.97の検査を追加します。ZIPには現在版を含む全リリースノートとレビュー用SVGを同梱し、READMEからオフラインでも参照できます。
+描画幅23箇所のf32型を明示し、文字経路処理のループを新しいClippyでも警告なしにしました。配布用Rustは1.90を維持し、CIにRust 1.97の検査を追加しました。ZIPには現在版を含む全リリースノートとレビュー用SVGを同梱し、READMEからオフラインでも参照できます。
 
 [Windows x64 ZIP v0.17.10](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.17.10/Penplot-Gcoder-v0.17.10-Windows-x64.zip) | [Review status](docs/REVIEW-v0.16.0.ja.md) | [Release notes](docs/releases/v0.17.10.md) | [Guide](docs/WORKSPACE.ja.md)
 
-この版の実画面は公開前に更新予定です。現時点ではv0.17.1のLinux実画面を参考として掲載しています。
+以下は **v0.17.10のLinux実画面** です。公開サンプルを使い、アプリのウィンドウを直接撮影しました。2D／3Dとも現在行1439と前後のG-codeを表示し、3Dでは紙面を基準にしたペンの上下を確認できます。
+
+![v0.17.10 Linux 2D: 現在行と前後のG-code](docs/screenshots/studio-v0.17.10-linux-2d.png)
+
+![v0.17.10 Linux 3D: 紙面上の文字とペン上げ](docs/screenshots/studio-v0.17.10-linux-3d.png)
+
+![v0.17.10 Linux P1S: G-codeを出力しないレイアウト経路確認](docs/screenshots/studio-v0.17.10-linux-layout.png)
+
+Rust 1.90／1.97の双方で178テストとClippyを確認。Windows実GUIではGenerate→Preview→Export、再生時のコード追従、Export後の表示保持を確認しました。[撮影・確認記録](docs/screenshots/v0.17.10-capture.md)。実機運転は未検証です。
 
 ## v0.17.9: G-code読み取りの前提を明確化
 

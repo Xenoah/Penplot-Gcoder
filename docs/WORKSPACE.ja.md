@@ -55,6 +55,16 @@ P1SとZ未設定のAriesでは、Editの経路計算後に **Preview layout rout
 
 機種プリセットの選び直しは実測値を初期値へ戻します。校正した設定はプロジェクトまたはJSONへ保存してください。ファイル形式、紙座標、K9の出力動作はv0.15.0と同じです。
 
+## v0.17.10の実画面（Linux）
+
+![現在行と前後のG-code](screenshots/studio-v0.17.10-linux-2d.png)
+
+![紙面上の描画とペン上げを示す3D](screenshots/studio-v0.17.10-linux-3d.png)
+
+![出力制限を維持したP1Sの経路確認](screenshots/studio-v0.17.10-linux-layout.png)
+
+[撮影・確認記録](screenshots/v0.17.10-capture.md)
+
 ## 旧版v0.15.0の画面参考
 
 ![Editの実画面](screenshots/studio-v0.15.0-edit.png)
