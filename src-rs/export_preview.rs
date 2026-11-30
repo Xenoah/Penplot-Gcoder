@@ -3,8 +3,11 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use penplot::{Output, Point, Profile};
 use std::path::PathBuf;
 use std::sync::Arc;
+#[path = "gcode_list.rs"]
+mod command_list;
 #[path = "gcode_playback.rs"]
 mod playback;
+use command_list::CommandList;
 pub(super) use playback::{Kind, Simulation};
 use playback::{Player, Position};
 
@@ -48,6 +51,7 @@ pub(crate) struct ExportInspection {
     z_exaggeration: f64,
     show_travel: bool,
     show_commands: bool,
+    command_list: CommandList,
     #[cfg(test)]
     canvas_rect: Rect,
     #[cfg(test)]
@@ -63,6 +67,7 @@ impl ExportInspection {
     ) -> Self {
         let simulation = Simulation::from_commands(&commands.gcode, profile, air_run);
         let player = Player::new(simulation.duration);
+        let command_list = CommandList::new(&commands.gcode);
         Self {
             path,
             revision,
@@ -74,7 +79,8 @@ impl ExportInspection {
             isometric: false,
             z_exaggeration: 3.,
             show_travel: air_run,
-            show_commands: false,
+            show_commands: true,
+            command_list,
             #[cfg(test)]
             canvas_rect: Rect::NOTHING,
             #[cfg(test)]
@@ -265,39 +271,48 @@ impl ExportInspection {
                 self.simulation.down_count, self.simulation.up_count
             ));
         });
-        let reserved = if self.show_commands { 230. } else { 24. };
-        self.canvas(ui, (ui.available_height() - reserved).clamp(160., 720.));
+        let height = (ui.available_height() - 22.).clamp(220., 900.);
+        if self.show_commands && ui.available_width() >= 720. {
+            let width = ui.available_width();
+            let code_width = (width * 0.4).clamp(330., 520.);
+            let canvas_width = width - code_width - ui.spacing().item_spacing.x;
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(canvas_width, height),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| self.canvas(ui, height),
+                );
+                ui.allocate_ui_with_layout(
+                    Vec2::new(code_width, height),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| self.commands_panel(ui, height),
+                );
+            });
+        } else if self.show_commands {
+            let code_height = (height * 0.4).max(130.);
+            self.canvas(
+                ui,
+                (height - code_height - ui.spacing().item_spacing.y).max(100.),
+            );
+            self.commands_panel(ui, code_height);
+        } else {
+            self.canvas(ui, height);
+        }
         if self.simulation.moves.len() > MAX_RENDER_SEGMENTS {
             ui.small("Large route: drawing is sampled; playback timing, current position and exported G-code remain complete.");
         }
-        if self.show_commands {
-            // Keep the text around the actual playback command, including files larger than 48 KB.
-            let focus = self
-                .simulation
-                .current(self.player.time)
-                .map_or(0, |m| m.source.start);
-            let start = self.commands.gcode[..focus]
-                .rfind('\n')
-                .map_or(0, |i| i + 1);
-            let mut end = (start + 12_000).min(self.commands.gcode.len());
-            while !self.commands.gcode.is_char_boundary(end) {
-                end -= 1;
-            }
-            let mut snippet = &self.commands.gcode[start..end];
-            ui.small(
-                "Commands from the current playback line. Copy / Export includes the entire file.",
-            );
-            egui::ScrollArea::both()
-                .id_salt("gcode_playback_text")
-                .max_height(170.)
-                .show(ui, |ui| {
-                    ui.add(
-                        egui::TextEdit::multiline(&mut snippet)
-                            .code_editor()
-                            .desired_width(f32::INFINITY),
-                    );
-                });
-        }
+    }
+
+    fn commands_panel(&mut self, ui: &mut egui::Ui, height: f32) {
+        let current = self.simulation.current(self.player.time);
+        self.command_list.show(
+            ui,
+            &self.commands.gcode,
+            current.map(|m| m.line - 1),
+            current.map_or(Color32::LIGHT_BLUE, |m| m.kind.color(Color32::LIGHT_BLUE)),
+            self.player.playing,
+            height,
+        );
     }
 
     fn canvas(&mut self, ui: &mut egui::Ui, height: f32) {
@@ -673,6 +688,158 @@ mod tests {
         assert_eq!(p.commands.gcode, gcode);
         assert_eq!(p.revision, 7);
     }
+    fn long_inspection() -> ExportInspection {
+        let profile = Profile::default();
+        let stroke = penplot::Stroke {
+            points: (0..10_001)
+                .map(|i| Point::new(10. + (i % 2) as f64, 10. + i as f64 * 0.001))
+                .collect(),
+            closed: false,
+            filled: false,
+            group: 0,
+            layer: "#377DE1".into(),
+        };
+        let output = Arc::new(penplot::generate(&[stroke], &profile).unwrap());
+        ExportInspection::new(None, 7, false, output, &profile)
+    }
+
+    fn assert_current_visible(p: &ExportInspection) {
+        let line = p.simulation.current(p.player.time).unwrap().line - 1;
+        assert!(
+            p.command_list.visible.contains(&line),
+            "line {line}, visible {:?}",
+            p.command_list.visible
+        );
+        let highlight = p.command_list.highlight.unwrap();
+        assert!(highlight.height() >= 16.);
+        assert!(
+            p.command_list
+                .viewport
+                .expand(1.)
+                .contains(highlight.center())
+        );
+    }
+
+    #[test]
+    fn live_listing_follows_playback_seek_and_manual_browsing_without_changing_output() {
+        let ctx = egui::Context::default();
+        let mut p = long_inspection();
+        let original = Arc::clone(&p.commands);
+        // The generated file is well past the former 12 KB / 48 KB snippet limits.
+        assert!(original.gcode.len() > 200_000);
+        let _ = frame(&ctx, &mut p, vec![]);
+        let _ = frame(&ctx, &mut p, vec![]);
+        assert!(p.show_commands && p.command_list.follow);
+        assert_current_visible(&p);
+        assert!(p.command_list.visible.len() < 40);
+        click(&ctx, &mut p, "Play");
+        p.player.speed = 100.;
+        for _ in 0..40 {
+            let _ = frame(&ctx, &mut p, vec![]);
+        }
+        assert_current_visible(&p);
+        let earlier_line = p.simulation.current(p.player.time).unwrap().line;
+        let earlier_rows = p.command_list.visible.clone();
+        for _ in 0..20 {
+            let _ = frame(&ctx, &mut p, vec![]);
+        }
+        assert!(p.simulation.current(p.player.time).unwrap().line > earlier_line);
+        assert!(p.command_list.visible.start > earlier_rows.start);
+        assert_current_visible(&p);
+        let zoom = p.view.zoom;
+        let cursor = p.command_list.viewport.center();
+        let _ = frame(
+            &ctx,
+            &mut p,
+            vec![
+                egui::Event::PointerMoved(cursor),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0., 180.),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert!(!p.command_list.follow);
+        assert!(p.player.playing);
+        assert_eq!(p.view.zoom, zoom);
+        for _ in 0..60 {
+            let _ = frame(&ctx, &mut p, vec![]);
+        }
+        let browsing = p.command_list.visible.clone();
+        for _ in 0..10 {
+            let _ = frame(&ctx, &mut p, vec![]);
+        }
+        assert_eq!(p.command_list.visible, browsing);
+        click(&ctx, &mut p, "Resume follow");
+        assert!(p.command_list.follow);
+        assert_current_visible(&p);
+        click(&ctx, &mut p, "Pause");
+        let paused_time = p.player.time;
+        let paused_rows = p.command_list.visible.clone();
+        for _ in 0..10 {
+            let _ = frame(&ctx, &mut p, vec![]);
+        }
+        assert_eq!(p.player.time, paused_time);
+        assert_eq!(p.command_list.visible, paused_rows);
+        click(&ctx, &mut p, "End");
+        assert_current_visible(&p);
+        click(&ctx, &mut p, "Start");
+        assert_current_visible(&p);
+        assert!(p.command_list.visible.start < 10);
+        click(&ctx, &mut p, "3D");
+        assert_current_visible(&p);
+        assert!(Arc::ptr_eq(&p.commands, &original));
+        assert_eq!(p.commands.gcode, original.gcode);
+    }
+
+    #[test]
+    fn listing_scrollbar_browsing_and_small_window_keep_controls_visible() {
+        let ctx = egui::Context::default();
+        let mut p = long_inspection();
+        let _ = frame(&ctx, &mut p, vec![]);
+        let _ = frame(&ctx, &mut p, vec![]);
+        let bar = Pos2::new(
+            p.command_list.viewport.right() + 5.,
+            p.command_list.viewport.top() + 20.,
+        );
+        for pressed in [true, false] {
+            let _ = frame(
+                &ctx,
+                &mut p,
+                vec![
+                    egui::Event::PointerMoved(bar),
+                    egui::Event::PointerButton {
+                        pos: bar,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        assert!(!p.command_list.follow);
+        click(&ctx, &mut p, "Resume follow");
+        for _ in 0..3 {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(650., 560.))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::TopBottomPanel::bottom("small_playback")
+                        .show(ctx, |ui| p.playback_controls(ui));
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        egui::ScrollArea::vertical().show(ui, |ui| p.show(ui, 7));
+                    });
+                },
+            );
+        }
+        assert!(p.command_list.viewport.top() > p.canvas_rect.bottom());
+        assert!(p.command_list.viewport.bottom() < p.timeline_rect.top());
+        assert_current_visible(&p);
+    }
+
     #[test]
     fn workspace_keeps_playback_on_snapshot_and_editor_has_no_3d() {
         let mut app = crate::Studio::default();

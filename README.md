@@ -2,6 +2,18 @@
 
 SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
+## 次版 v0.17.0：再生に合わせて流れるG-code一覧
+
+**Playすると、G-code一覧が現在の命令に合わせて自動スクロールします。** 行番号と色付きハイライトで前後の命令を確認できます。一覧を手動スクロールすると追従だけが外れ、**Resume follow** で再生位置へ戻れます。広い画面は経路の右、狭い画面は下に一覧を表示します。
+
+[操作ガイド](docs/WORKSPACE.ja.md) / [変更内容と検証](docs/releases/v0.17.0.md)。Windows ZIPの公開は準備中です。下のv0.16.0 ZIPには、この自動スクロール機能はまだ含まれません。
+
+以下は同梱の公開サンプルから取得したLinux実アプリの画面です。
+
+![v0.17.0 Linux実画面：現在行に追従するG-code一覧](docs/screenshots/studio-v0.17.0-linux-live-code.png)
+
+![v0.17.0 Linux実画面：3Dの移動とG-code現在行](docs/screenshots/studio-v0.17.0-linux-3d-code.png)
+
 ## v0.16.0：G-codeのズーム・タイムライン・3D再生
 
 **G-code Preview上でホイールズーム、ドラッグ移動、Reset view。生成済みコマンドをPlayで再生し、秒数・色付きタイムラインで途中へ移動できます。** 2D / 3Dは同じ再生位置を共有し、現在の命令行・紙上XY・指令Z・F値を表示します。Editは2D編集専用になりました。
@@ -10,7 +22,21 @@ SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリン�
 
 XY移動・Z上下・G4待機を出力ファイルから読み取り、指定F値で補間します。初期位置が不明な最初のXY/Z移動、実機の加減速・ファームウェア制限・干渉は再現しません。再生やズームは表示だけの操作で、ExportするG-codeを変更しません。
 
-Windowsの実GUIで2D/3Dの再生・ズーム・シーク・G-code保存を確認済みです。当該版のスクリーンショットPNG保存はPC側のアプリ操作許可待ちです。以下の画像は旧版と明示しています。
+Windowsの実GUIで2D/3Dの再生・ズーム・シーク・G-code保存を確認済みです。
+
+### v0.16.0 の Linux 実画面
+
+公開タグ `v0.16.0`（`bf6620a6b1de0d3b761c085a9c53c300717f7392`）をクラウドLinuxで実行し、同梱の `alignment-card.svg` を生成した画面です。**Windows版の画像ではありません。** 画像をクリックすると原寸で確認できます。
+
+**2D：描画途中のタイムラインと再生操作（80.17秒で一時停止）。**
+
+[![v0.16.0 Linux実画面：2Dタイムライン・再生操作・現在命令](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/d7006affbca3b2ccfbb25b281c59d36172a6c9b6/docs/screenshots/studio-v0.16.0-linux-2d.png)](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/d7006affbca3b2ccfbb25b281c59d36172a6c9b6/docs/screenshots/studio-v0.16.0-linux-2d.png)
+
+**3D：ペンを上げた空移動（84.23秒、指令Z=5 mmで一時停止）。オレンジは空走、Z表示は3倍に誇張しています。**
+
+[![v0.16.0 Linux実画面：3Dのペン上昇・空走とタイムライン](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/d7006affbca3b2ccfbb25b281c59d36172a6c9b6/docs/screenshots/studio-v0.16.0-linux-3d.png)](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/d7006affbca3b2ccfbb25b281c59d36172a6c9b6/docs/screenshots/studio-v0.16.0-linux-3d.png)
+
+[撮影条件・画像ハッシュ](https://github.com/Xenoah/Penplot-Gcoder/blob/d7006affbca3b2ccfbb25b281c59d36172a6c9b6/docs/screenshots/v0.16.0-linux-capture.md)
 
 ## 旧版 v0.15.0：次の操作が分かるUIフロー
 
