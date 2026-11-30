@@ -322,7 +322,9 @@ impl Studio {
         egui::TopBottomPanel::top("header").show(ctx, |ui| self.header(ui, ctx));
         egui::TopBottomPanel::bottom("timeline").show(ctx, |ui| {
             if self.workspace == Workspace::Preview {
-                if let Some(inspection) = &mut self.export_inspection {
+                if let Some(inspection) = &mut self.export_inspection
+                    && (self.profile.export_blocker().is_none() || inspection.layout_only)
+                {
                     inspection.playback_controls(ui);
                 }
                 ui.small(&self.status);

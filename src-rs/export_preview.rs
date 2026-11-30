@@ -44,6 +44,7 @@ pub(crate) struct ExportInspection {
     pub(crate) revision: u64,
     pub(crate) air_run: bool,
     pub(crate) commands: Arc<Output>,
+    pub(crate) layout_only: bool,
     simulation: Simulation,
     player: Player,
     view: View,
@@ -73,6 +74,7 @@ impl ExportInspection {
             revision,
             air_run,
             commands,
+            layout_only: false,
             simulation,
             player,
             view: View::default(),
@@ -87,7 +89,40 @@ impl ExportInspection {
             timeline_rect: Rect::NOTHING,
         }
     }
+    pub(crate) fn from_layout(
+        revision: u64,
+        strokes: &[penplot::Stroke],
+        profile: &Profile,
+    ) -> Self {
+        let simulation = Simulation::from_layout(strokes, Point::new(profile.bed_x, profile.bed_y));
+        let distance = |kind| {
+            simulation
+                .moves
+                .iter()
+                .filter(|m| m.kind == kind)
+                .map(|m| m.end - m.begin)
+                .sum()
+        };
+        let empty = Arc::new(Output {
+            gcode: String::new(),
+            draw_mm: distance(Kind::Draw),
+            travel_mm: distance(Kind::Travel),
+            curved_travel: Vec::new(),
+            seconds: 0.,
+            air_seconds: 0.,
+        });
+        let mut result = Self::new(None, revision, false, empty, profile);
+        result.player = Player::new(simulation.duration);
+        result.simulation = simulation;
+        result.layout_only = true;
+        result.show_commands = false;
+        result.show_travel = true;
+        result
+    }
     pub(crate) fn title(&self) -> &'static str {
+        if self.layout_only {
+            return "Layout route preview - no G-code";
+        }
         match (self.path.is_some(), self.air_run) {
             (true, true) => "Exported air-run G-code",
             (true, false) => "Exported plot G-code",
@@ -197,15 +232,19 @@ impl ExportInspection {
                     m.kind.color(Color32::from_rgb(117, 184, 244)),
                     m.kind.label(),
                 );
-                ui.monospace(format!(
-                    "Line {}: {}",
-                    m.line,
-                    &self.commands.gcode[m.source.clone()]
-                ));
-                ui.monospace(format!(
-                    "Paper X {:.3}  Y {:.3}  Z {:.3} mm · F {:.3} mm/min",
-                    p.x, p.y, p.z, m.feed
-                ));
+                if self.layout_only {
+                    ui.monospace(format!("Path {}: X {:.3} Y {:.3} mm", m.line, p.x, p.y));
+                } else {
+                    ui.monospace(format!(
+                        "Line {}: {}",
+                        m.line,
+                        &self.commands.gcode[m.source.clone()]
+                    ));
+                    ui.monospace(format!(
+                        "Paper X {:.3}  Y {:.3}  Z {:.3} mm · F {:.3} mm/min",
+                        p.x, p.y, p.z, m.feed
+                    ));
+                }
             });
         }
         if self.player.playing {
@@ -223,7 +262,9 @@ impl ExportInspection {
         }
         ui.label(format!(
             "{} · {:.1} mm draw · {:.1} mm travel · playback {}",
-            if self.air_run {
+            if self.layout_only {
+                "Layout route (illustrative)"
+            } else if self.air_run {
                 "Air run: pen raised"
             } else {
                 "Generated plot"
@@ -232,7 +273,11 @@ impl ExportInspection {
             self.commands.travel_mm,
             format_duration(self.simulation.duration)
         ));
-        ui.small("Commanded motion + dwell. Unknown initial XY/Z moves, acceleration and firmware limits are not simulated; no collision check.");
+        if self.layout_only {
+            ui.colored_label(Color32::YELLOW, "Layout only: 1 mm/s animation and 3 mm illustrative lifts. Not machine height or run time. No G-code or export.");
+        } else {
+            ui.small("Commanded motion + dwell. Unknown initial XY/Z moves, acceleration and firmware limits are not simulated; no collision check.");
+        }
         ui.horizontal_wrapped(|ui| {
             let before = self.isometric;
             ui.selectable_value(&mut self.isometric, false, "2D");
@@ -262,9 +307,11 @@ impl ExportInspection {
             if self.show_travel || self.air_run {
                 ui.colored_label(TRAVEL, "Orange: pen up");
             }
-            ui.checkbox(&mut self.show_commands, "Show G-code text");
-            if ui.button("Copy entire file").clicked() {
-                ui.ctx().copy_text(self.commands.gcode.clone());
+            if !self.layout_only {
+                ui.checkbox(&mut self.show_commands, "Show G-code text");
+                if ui.button("Copy entire file").clicked() {
+                    ui.ctx().copy_text(self.commands.gcode.clone());
+                }
             }
             ui.small(format!(
                 "{} pen-down · {} pen-up XY segments",
@@ -434,7 +481,9 @@ impl ExportInspection {
                 "{:.2} × {:.2} mm · {}",
                 bed.x,
                 bed.y,
-                if self.isometric {
+                if self.layout_only && self.isometric {
+                    "3D layout - illustrative lifts"
+                } else if self.isometric {
                     "3D commanded XYZ"
                 } else {
                     "+Y ↑"
@@ -883,6 +932,63 @@ mod tests {
             &original
         ));
         assert!(!app.export_inspection.as_ref().unwrap().player.playing);
+    }
+
+    #[test]
+    fn blocked_profiles_offer_ordered_layout_without_commands_or_export() {
+        for preset in [
+            penplot::MachinePreset::BambuP1s,
+            penplot::MachinePreset::VoxelabAries,
+        ] {
+            let mut app = crate::Studio {
+                profile: Profile::for_machine(preset),
+                ..Default::default()
+            };
+            app.add_mark(
+                vec![
+                    Point::new(10., 10.),
+                    Point::new(20., 10.),
+                    Point::new(20., 20.),
+                ],
+                true,
+            )
+            .unwrap();
+            app.add_mark(vec![Point::new(30., 10.), Point::new(35., 20.)], false)
+                .unwrap();
+            app.rebuild();
+            assert!(!app.planned.is_empty());
+            assert!(!app.can_generate());
+            assert!(app.generate_commands(false).is_err());
+            let mut p = ExportInspection::from_layout(app.revision, &app.planned, &app.profile);
+            assert!(p.layout_only);
+            assert!(p.commands.gcode.is_empty());
+            assert!(!p.show_commands);
+            let drawn: Vec<_> = p
+                .simulation
+                .moves
+                .iter()
+                .filter(|m| m.kind == Kind::Draw)
+                .collect();
+            let first = app.planned[0].points[0];
+            assert_eq!((drawn[0].from.x, drawn[0].from.y), (first.x, first.y));
+            assert!(p.simulation.moves.iter().any(|m| m.kind == Kind::Travel));
+            assert!(p.simulation.moves.iter().any(|m| m.kind == Kind::Lift));
+            let ctx = egui::Context::default();
+            click(&ctx, &mut p, "Play");
+            assert!(p.player.playing);
+            click(&ctx, &mut p, "3D");
+            let shown = frame(&ctx, &mut p, vec![]);
+            assert!(!shown.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.job.text == "Copy entire file" || t.galley.job.text == "Show G-code text")));
+            app.export_inspection = Some(p);
+            for air in [false, true] {
+                assert!(app.export_commands(air).is_err());
+            }
+            // Even a changed profile cannot turn an illustrative snapshot into an export.
+            app.profile = Profile::default();
+            app.rebuild();
+            assert!(app.can_generate());
+            assert!(app.export_commands(false).is_err());
+        }
     }
 
     #[test]

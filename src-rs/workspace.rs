@@ -22,6 +22,7 @@ enum WorkflowAction {
     Edit,
     FinishImport,
     Generate,
+    Layout,
     Review,
     Export,
     Wait(&'static str),
@@ -85,6 +86,16 @@ impl Studio {
             } else {
                 WorkflowAction::Review
             }
+        } else if self.can_inspect_layout() {
+            if self
+                .export_inspection
+                .as_ref()
+                .is_some_and(|i| i.layout_only && i.revision == self.revision)
+            {
+                WorkflowAction::Review
+            } else {
+                WorkflowAction::Layout
+            }
         } else if self.can_request_generation()
             && (self.error.is_none() || self.preview_dirty || self.plan_task.is_some())
         {
@@ -116,6 +127,10 @@ impl Studio {
                 WorkflowAction::FinishImport => "Finish image import",
                 WorkflowAction::Generate if self.export_inspection.is_some() => "Regenerate G-code",
                 WorkflowAction::Generate => "Generate G-code",
+                WorkflowAction::Layout => "Preview layout route",
+                WorkflowAction::Review if self.profile.export_blocker().is_some() => {
+                    "Review layout route"
+                }
                 WorkflowAction::Review => "Review G-code",
                 WorkflowAction::Export => "Export G-code…",
                 WorkflowAction::Wait(label) => label,
@@ -137,6 +152,7 @@ impl Studio {
                     WorkflowAction::Edit => self.switch_workspace(Workspace::Edit),
                     WorkflowAction::FinishImport => self.switch_workspace(Workspace::Import),
                     WorkflowAction::Generate => self.request_generation(self.air_first),
+                    WorkflowAction::Layout => self.inspect_layout(),
                     WorkflowAction::Review => self.switch_workspace(Workspace::Preview),
                     WorkflowAction::Export => self.save_gcode(self.air_first),
                     _ => {}
@@ -156,6 +172,15 @@ impl Studio {
         });
         if self.workflow_action() == WorkflowAction::Blocked {
             ui.colored_label(WARN, self.generation_unavailable_reason());
+        } else if self
+            .export_inspection
+            .as_ref()
+            .is_some_and(|i| i.layout_only)
+        {
+            ui.colored_label(
+                WARN,
+                "Layout preview only. Machine G-code export is still blocked.",
+            );
         } else if self.export_inspection.is_some() && !self.can_export(self.air_first) {
             ui.colored_label(WARN, "Changed — regenerate before export");
         }
@@ -347,8 +372,17 @@ impl Studio {
         if let Some(reason) = self.profile.export_blocker() {
             ui.heading("G-code Preview");
             ui.colored_label(super::WARN, reason);
-            ui.label("You can inspect the artwork layout in Edit. This profile does not expose runnable commands here.");
-            return;
+            if self.can_inspect_layout() && ui.button("Preview layout route").clicked() {
+                self.inspect_layout();
+            }
+            if !self
+                .export_inspection
+                .as_ref()
+                .is_some_and(|i| i.layout_only)
+            {
+                ui.label("Preview the ordered layout route when planning finishes. Machine commands remain unavailable.");
+                return;
+            }
         }
         ui.horizontal_wrapped(|ui| {
             ui.heading("G-code Preview");
@@ -399,12 +433,35 @@ impl Studio {
             && self.profile.export_blocker().is_none()
     }
 
+    fn can_inspect_layout(&self) -> bool {
+        self.profile.export_blocker().is_some()
+            && !self.planned.is_empty()
+            && !self.preview_dirty
+            && self.plan_task.is_none()
+            && self.text_dialog.is_none()
+            && !self.raster_import.is_busy()
+            && self.import_dialog.is_none()
+            && self.import_task.is_none()
+            && self.placement_drag.is_none()
+    }
+
+    fn inspect_layout(&mut self) {
+        if self.can_inspect_layout() {
+            self.export_inspection = Some(ExportInspection::from_layout(
+                self.revision,
+                &self.planned,
+                &self.profile,
+            ));
+            self.switch_workspace(Workspace::Preview);
+        }
+    }
+
     pub(super) fn can_export(&self, air: bool) -> bool {
         self.can_generate()
             && self
                 .export_inspection
                 .as_ref()
-                .is_some_and(|i| i.revision == self.revision && i.air_run == air)
+                .is_some_and(|i| !i.layout_only && i.revision == self.revision && i.air_run == air)
     }
 
     pub(super) fn export_unavailable_reason(&self, air: bool) -> String {
@@ -450,6 +507,36 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layout_action_requires_current_plan_and_preserves_export_blocker() {
+        for preset in [MachinePreset::BambuP1s, MachinePreset::VoxelabAries] {
+            let mut app = Studio {
+                profile: Profile::for_machine(preset),
+                ..Default::default()
+            };
+            app.add_mark(vec![Point::new(10., 10.), Point::new(20., 20.)], false)
+                .unwrap();
+            assert!(!app.can_inspect_layout());
+            app.rebuild();
+            assert_eq!(app.workflow_action(), WorkflowAction::Layout);
+            app.inspect_layout();
+            assert_eq!(app.workspace, Workspace::Preview);
+            assert_eq!(app.workflow_action(), WorkflowAction::Review);
+            assert!(app.profile.export_blocker().is_some());
+            assert!(app.export_commands(false).is_err());
+            app.options.x += 1.;
+            app.invalidate();
+            assert!(!app.can_inspect_layout());
+            app.rebuild();
+            assert_eq!(app.workflow_action(), WorkflowAction::Layout);
+            app.inspect_layout();
+            assert_eq!(
+                app.export_inspection.as_ref().unwrap().revision,
+                app.revision
+            );
+        }
+    }
 
     #[test]
     fn primary_action_tracks_snapshot_mode_and_pending_imports() {

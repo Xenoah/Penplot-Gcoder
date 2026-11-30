@@ -213,6 +213,97 @@ impl Simulation {
         }
         result
     }
+    /// Ordered layout only: 1 mm/s, illustrative 3 mm lift, no machine commands.
+    pub fn from_layout(strokes: &[penplot::Stroke], bed: Point) -> Self {
+        let mut result = Self {
+            bed,
+            moves: Vec::new(),
+            duration: 0.,
+            down_count: 0,
+            up_count: 0,
+            paper_z: 0.,
+            max_z: 3.,
+            min_z: 0.,
+            initial: None,
+        };
+        let mut previous = None;
+        for (index, stroke) in strokes.iter().enumerate() {
+            let Some(first) = stroke.points.first() else {
+                continue;
+            };
+            if stroke.points.len() < 2 {
+                continue;
+            }
+            let ink = penplot::ink_rgb(&stroke.layer).unwrap_or([29, 60, 99]);
+            let color = Color32::from_rgb(ink[0], ink[1], ink[2]);
+            let raised = Position {
+                x: first.x,
+                y: first.y,
+                z: 3.,
+            };
+            result.initial.get_or_insert(raised);
+            let mut cursor = previous.unwrap_or(raised);
+            let mut add = |to: Position, kind: Kind| {
+                let distance = ((to.x - cursor.x).powi(2)
+                    + (to.y - cursor.y).powi(2)
+                    + (to.z - cursor.z).powi(2))
+                .sqrt();
+                if distance > 0. {
+                    result.moves.push(Motion {
+                        from: cursor,
+                        to,
+                        begin: result.duration,
+                        end: result.duration + distance,
+                        line: index + 1,
+                        source: 0..0,
+                        kind,
+                        color,
+                        feed: 60.,
+                    });
+                    result.duration += distance;
+                    if kind == Kind::Draw {
+                        result.down_count += 1;
+                    }
+                    if kind == Kind::Travel {
+                        result.up_count += 1;
+                    }
+                }
+                cursor = to;
+            };
+            add(raised, Kind::Travel);
+            add(Position { z: 0., ..raised }, Kind::Lower);
+            for p in stroke
+                .points
+                .iter()
+                .skip(1)
+                .chain(stroke.closed.then_some(first))
+            {
+                add(
+                    Position {
+                        x: p.x,
+                        y: p.y,
+                        z: 0.,
+                    },
+                    Kind::Draw,
+                );
+            }
+            let last = if stroke.closed {
+                first
+            } else {
+                stroke.points.last().unwrap()
+            };
+            add(
+                Position {
+                    x: last.x,
+                    y: last.y,
+                    z: 3.,
+                },
+                Kind::Lift,
+            );
+            previous = Some(cursor);
+        }
+        result
+    }
     pub fn current(&self, time: f64) -> Option<&Motion> {
         let index = self.moves.partition_point(|m| m.end <= time);
         self.moves.get(index).or_else(|| self.moves.last())
