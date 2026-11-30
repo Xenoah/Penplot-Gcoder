@@ -1257,6 +1257,34 @@ mod tests {
     }
 
     #[test]
+    fn gui_playback_at_two_fps_keeps_real_time() {
+        let ctx = egui::Context::default();
+        let mut p = inspection();
+        p.player.seek(0., p.simulation.duration);
+        p.player.toggle(p.simulation.duration);
+        let run = |p: &mut ExportInspection, time| {
+            let _ = ctx.run(
+                egui::RawInput {
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| p.playback_controls(ui));
+                },
+            );
+        };
+        run(&mut p, 0.);
+        let baseline = p.player.time;
+        for i in 1..=5 {
+            run(&mut p, i as f64 * 0.5);
+        }
+        assert!((p.player.time - baseline - 2.5).abs() < 1e-6);
+        p.pause();
+        run(&mut p, 500.);
+        assert!((p.player.time - baseline - 2.5).abs() < 1e-6);
+    }
+
+    #[test]
     fn zoom_bounds_and_isometric_axes_are_stable() {
         let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800., 600.));
         let mut v = View::default();

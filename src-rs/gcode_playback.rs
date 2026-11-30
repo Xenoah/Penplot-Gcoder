@@ -350,8 +350,8 @@ impl Player {
         self.playing = false;
     }
     pub fn advance(&mut self, dt: f64, duration: f64) {
-        if self.playing {
-            self.time = (self.time + dt.clamp(0., 0.1) * self.speed).min(duration);
+        if self.playing && dt.is_finite() && dt > 0. && self.speed.is_finite() && self.speed > 0. {
+            self.time = (self.time + dt * self.speed).min(duration);
             if self.time >= duration {
                 self.playing = false;
             }
@@ -495,6 +495,28 @@ mod tests {
         near(s.position(t).unwrap().x, (m.from.x + m.to.x) * 0.5);
         assert_eq!(s.current(t).unwrap().line, m.line);
         near(s.duration, 1.5 + 3.0001);
+    }
+
+    #[test]
+    fn slow_frames_use_elapsed_time_and_reject_invalid_clock_deltas() {
+        let mut p = Player::new(30.);
+        p.toggle(30.);
+        p.advance(0.5, 30.);
+        near(p.time, 0.5);
+        p.speed = 2.;
+        p.advance(2., 30.);
+        near(p.time, 4.5);
+        for dt in [0., -1., f64::NAN, f64::INFINITY] {
+            p.advance(dt, 30.);
+            near(p.time, 4.5);
+        }
+        p.toggle(30.);
+        p.advance(100., 30.);
+        near(p.time, 4.5);
+        p.toggle(30.);
+        p.advance(100., 30.);
+        near(p.time, 30.);
+        assert!(!p.playing);
     }
 
     #[test]
