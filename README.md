@@ -2,6 +2,18 @@
 
 SVG・DXF・画像を読み込み、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
+## v0.17.1：3Dの向きと紙面の高さを修正
+
+3Dを紙の表側から見下ろす向きへ修正し、文字の鏡像を解消しました。紙面を実測Draw Zに合わせ、描画線が紙から浮く問題も修正しています。Zの表示倍率を変えても描画線は紙面上に残り、G-codeの座標・速度・内容は変わりません。
+
+[Windows x64 ZIP v0.17.1](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.17.1/Penplot-Gcoder-v0.17.1-Windows-x64.zip) / [操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/ae2530acd853def36118fb7420ac22101821bede/docs/WORKSPACE.ja.md) / [変更内容と検証](https://github.com/Xenoah/Penplot-Gcoder/blob/ae2530acd853def36118fb7420ac22101821bede/docs/releases/v0.17.1.md)
+
+以下はv0.17.1のLinux実画面です。同梱の文字サンプルから取り出した公開パスを使用しています。
+
+![v0.17.1 Linux実画面：2Dの文字](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/ae2530acd853def36118fb7420ac22101821bede/docs/screenshots/studio-v0.17.1-linux-2d.png)
+
+![v0.17.1 Linux実画面：紙の表側から見た3Dの文字](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/ae2530acd853def36118fb7420ac22101821bede/docs/screenshots/studio-v0.17.1-linux-3d.png)
+
 ## ダウンロード（v0.17.0）
 
 [Windows x64 ZIP v0.17.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.17.0/Penplot-Gcoder-v0.17.0-Windows-x64.zip) ／ [リリースノート](https://github.com/Xenoah/Penplot-Gcoder/releases/tag/v0.17.0) ／ [操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/924b9ba054c70adda571379a674c283316fd2900/docs/WORKSPACE.ja.md)
