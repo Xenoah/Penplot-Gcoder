@@ -555,8 +555,6 @@ pub struct Output {
     /// Nominal movement and dwell only; excludes initial XY/Z, acceleration,
     /// firmware overhead, and all manual or optional job homing/setup/parking.
     pub seconds: f64,
-    /// Nominal duration for the same XY commands without changing the Z height.
-    pub air_seconds: f64,
 }
 
 fn rounded(value: f64) -> f64 {
@@ -587,21 +585,14 @@ fn distance(a: Point, b: Point) -> f64 {
 /// after machine rounding are ignored; separate strokes are never joined.
 /// Assumes the operator verified limits, manually homed, and cleared travel.
 pub fn generate(strokes: &[Stroke], profile: &Profile) -> Result<Output, String> {
-    generate_with_travel(strokes, profile, false, false)
+    generate_with_travel(strokes, profile, false)
 }
 
-/// Uses the same XY geometry and feeds, but never lowers the pen. Full profile
-/// validation and manual homing are still required.
-pub fn generate_air_run(strokes: &[Stroke], profile: &Profile) -> Result<Output, String> {
-    generate_with_travel(strokes, profile, true, false)
-}
-
-/// Emits plot or air-run G-code, optionally using bounded, checked quadratic
+/// Emits drawing G-code, optionally using bounded, checked quadratic
 /// links in the pen-up phase. Drawing moves and all Z commands are unchanged.
 pub fn generate_with_travel(
     strokes: &[Stroke],
     profile: &Profile,
-    air_run: bool,
     smooth_pen_up: bool,
 ) -> Result<Output, String> {
     profile.validate()?;
@@ -622,17 +613,11 @@ pub fn generate_with_travel(
     let up = rounded(profile.clearance_z());
     let down = rounded(profile.pen_down_z + profile.offset_z);
     let mut result = Output {
-        gcode: if air_run {
-            "; AIR RUN: maintains pen-up Z throughout\n"
-        } else {
-            ""
-        }
-        .to_owned(),
+        gcode: String::new(),
         draw_mm: 0.0,
         travel_mm: 0.0,
         curved_travel: Vec::new(),
         seconds: 0.0,
-        air_seconds: 0.0,
     };
     let mut lift_seconds = 0.0;
     result.gcode.push_str(if profile.aries_job.is_some() {
@@ -725,9 +710,7 @@ pub fn generate_with_travel(
             result.travel_mm += distance(previous, first);
         }
         xy_line(&mut result.gcode, first, profile.travel_speed);
-        if !air_run {
-            z_line(&mut result.gcode, down, profile.pen_down_speed);
-        }
+        z_line(&mut result.gcode, down, profile.pen_down_speed);
         if profile.touchdown_delay != 0 {
             writeln!(result.gcode, "G4 P{}", profile.touchdown_delay).expect("writing to String");
         }
@@ -740,16 +723,15 @@ pub fn generate_with_travel(
         }
         z_line(&mut result.gcode, up, profile.pen_up_speed);
         let dwell = f64::from(profile.touchdown_delay + profile.liftup_delay) / 1000.0;
-        result.air_seconds += dwell;
+        result.seconds += dwell;
         lift_seconds += (up - down) / profile.pen_up_speed + (up - down) / profile.pen_down_speed;
         last_end = Some([points[points.len() - 2], points[points.len() - 1]]);
     }
     if last_end.is_none() {
         return Err("No drawable strokes at command resolution".into());
     }
-    result.air_seconds +=
-        result.draw_mm / profile.draw_speed + result.travel_mm / profile.travel_speed;
-    result.seconds = result.air_seconds + if air_run { 0.0 } else { lift_seconds };
+    result.seconds += result.draw_mm / profile.draw_speed + result.travel_mm / profile.travel_speed;
+    result.seconds += lift_seconds;
     if profile.aries_job.is_some() {
         result.gcode = crate::aries::wrap(&result.gcode, profile)?;
     }
@@ -771,7 +753,7 @@ mod tests {
     }
 
     #[test]
-    fn curved_links_add_only_up_moves_and_match_air_run() {
+    fn curved_links_add_only_up_moves_and_preserve_drawing() {
         let profile = Profile {
             touchdown_delay: 23,
             liftup_delay: 31,
@@ -782,9 +764,8 @@ mod tests {
             stroke(&[(30., 10.), (35., 5.)], false),
         ];
         let straight = generate(&paths, &profile).unwrap();
-        let off = generate_with_travel(&paths, &profile, false, false).unwrap();
-        let curve = generate_with_travel(&paths, &profile, false, true).unwrap();
-        let air = generate_with_travel(&paths, &profile, true, true).unwrap();
+        let off = generate_with_travel(&paths, &profile, false).unwrap();
+        let curve = generate_with_travel(&paths, &profile, true).unwrap();
         assert_eq!(straight.gcode, off.gcode);
         assert!(straight.curved_travel.is_empty());
         assert_eq!(curve.curved_travel.len(), 1);
@@ -814,22 +795,13 @@ mod tests {
                 .abs()
                 < 1e-10
         );
-        assert_eq!(curve.air_seconds, air.seconds);
 
         fn split(gcode: &str) -> (Vec<&str>, Vec<&str>) {
             gcode.lines().partition(|line| line.starts_with("G1 X"))
         }
         let (straight_xy, straight_other) = split(&straight.gcode);
         let (curve_xy, curve_other) = split(&curve.gcode);
-        let (air_xy, air_other) = split(&air.gcode);
-        assert_eq!(curve_xy, air_xy);
         assert_eq!(straight_other, curve_other);
-        assert!(
-            air_other
-                .iter()
-                .filter(|line| line.starts_with("G1 Z"))
-                .all(|line| line.starts_with("G1 Z4.000 "))
-        );
         assert_eq!(&curve_xy[..2], &straight_xy[..2]);
         assert_eq!(
             &curve_xy[curve_xy.len() - 2..],
@@ -873,7 +845,7 @@ mod tests {
         ];
         for paths in examples {
             let direct = generate(&paths, &profile).unwrap();
-            let quadratic = generate_with_travel(&paths, &profile, false, true).unwrap();
+            let quadratic = generate_with_travel(&paths, &profile, true).unwrap();
             assert!(quadratic.curved_travel.is_empty());
             assert_eq!(direct.gcode, quadratic.gcode);
         }
@@ -949,27 +921,25 @@ mod tests {
     }
 
     #[test]
-    fn air_run_uses_same_xy_and_ends_at_up_height() {
+    fn drawing_lowers_the_pen_and_finishes_at_clearance() {
         let profile = Profile::default();
         let paths = [stroke(&[(1.0, 4.0), (3.0, 4.0)], false)];
-        let regular = generate(&paths, &profile).unwrap();
-        let air = generate_air_run(&paths, &profile).unwrap();
-        let xy = |g: &str| {
-            g.lines()
-                .filter(|l| l.starts_with("G1 X"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-        assert_eq!(xy(&regular.gcode), xy(&air.gcode));
-        assert!(air.gcode.starts_with("; AIR RUN:"));
-        assert!(air.gcode.ends_with("G1 Z5.000 F120.000\n"));
-        assert!(
-            air.gcode
-                .lines()
-                .filter(|l| l.starts_with("G1 Z"))
-                .all(|l| l.starts_with("G1 Z5.000"))
+        let out = generate(&paths, &profile).unwrap();
+        let z: Vec<_> = out
+            .gcode
+            .lines()
+            .filter(|l| l.starts_with("G1 Z"))
+            .collect();
+        assert_eq!(
+            z,
+            [
+                "G1 Z5.000 F120.000",
+                "G1 Z2.000 F120.000",
+                "G1 Z5.000 F120.000"
+            ]
         );
-        assert!((air.seconds - 0.2).abs() < 1e-8);
+        assert!((out.seconds - 3.2).abs() < 1e-8);
+        assert!(generate(&[], &profile).is_err());
     }
 
     #[test]
@@ -1081,7 +1051,7 @@ mod tests {
     }
 
     #[test]
-    fn nominal_air_time_is_the_actual_air_run_time() {
+    fn nominal_plot_time_includes_xy_z_and_dwell() {
         let profile = Profile {
             touchdown_delay: 100,
             liftup_delay: 200,
@@ -1092,11 +1062,7 @@ mod tests {
             stroke(&[(24.0, 10.0), (34.0, 10.0)], false),
         ];
         let plot = generate(&strokes, &profile).unwrap();
-        let air = generate_air_run(&strokes, &profile).unwrap();
-        assert!((plot.air_seconds - 2.8).abs() < 1e-8);
         assert!((plot.seconds - 8.8).abs() < 1e-8);
-        assert_eq!(plot.air_seconds, air.seconds);
-        assert_eq!(air.air_seconds, air.seconds);
     }
 
     #[test]

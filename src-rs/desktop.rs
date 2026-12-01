@@ -141,7 +141,7 @@ struct Studio {
     workspace: Workspace,
     inspector_tab: InspectorTab,
     open_machine_settings: bool,
-    pending_generation: Option<(u64, bool)>,
+    pending_generation: Option<u64>,
     tools: Tool,
     bucket_defaults: penplot::PatternSettings,
     grayscale_preview: bool,
@@ -169,7 +169,6 @@ struct Studio {
     preview_dirty: bool,
     show_gcode: bool,
     export_inspection: Option<ExportInspection>,
-    air_first: bool,
     revision: u64,
     plan_task: Option<mpsc::Receiver<PlanReport>>,
     help_open: bool,
@@ -230,7 +229,6 @@ impl Default for Studio {
             preview_dirty: true,
             show_gcode: false,
             export_inspection: None,
-            air_first: true,
             revision: 0,
             plan_task: None,
             help_open: false,
@@ -701,11 +699,10 @@ impl Studio {
             ui.separator();
             if let Some(output) = &self.output {
                 ui.label(format!(
-                    "{:.1} mm draw / {:.1} mm travel  ·  Est. plot ~{}  /  air ~{}",
+                    "{:.1} mm draw / {:.1} mm travel  ·  Est. plot ~{}",
                     output.draw_mm,
                     output.travel_mm,
                     format_duration(output.seconds),
-                    format_duration(output.air_seconds),
                 )).on_hover_text(
                     "Ideal motion + dwell only. Excludes acceleration, firmware overhead and the initial XY/Z moves.",
                 );
@@ -835,7 +832,6 @@ impl Studio {
         self.selected = None;
         self.text_dialog = None;
         self.placement_drag = None;
-        self.air_first = true;
         self.status = format!("Opened {}.", path.display());
         self.pending_generation = None;
         self.project_file = Some(path);
@@ -896,44 +892,33 @@ impl Studio {
                 if self.japanese {
                     ui.label("1. Import で図面を読み込みます。Fit to usable bed で描画範囲に収めます。");
                     ui.label("2. Edit 右側の Slice settings → Printer & preset settings で実測した Z・速度・範囲を設定します。");
-                    ui.label("3. 機械側でペンを逃がして原点復帰し、まず Air run（ペン上げのみ）で干渉を確認します。");
+                    ui.label("3. 機械側でペンを逃がして原点復帰し、原点・可動範囲・取り付け部の干渉を確認します。");
                     ui.label("4. 上部の Generate G-code で生成し、Preview で確認して Export G-code。変更後は Regenerate G-code です。");
                 } else {
                     ui.label("1. Import your drawing and use Fit to usable bed if needed.");
                     ui.label("2. Enter measured Draw Z, Clearance Z, offsets and travel limits in Edit → Slice settings → Printer & preset settings before running on hardware.");
-                    ui.label("3. Home manually with clearance; export and verify a pen-up air run.");
-                    ui.label("4. Generate G-code, inspect Preview, then Export. Uncheck Air run and generate again for the drawing file.");
+                    ui.label("3. Verify the machine origin, measured heights and mount clearance.");
+                    ui.label("4. Generate G-code, inspect Preview, then Export.");
                 }
                 ui.separator();
                 ui.small("This app exports files only. It does not connect to or control the printer.");
             });
     }
 
-    fn generate_commands(&self, air_run: bool) -> Result<Arc<Output>, String> {
+    fn generate_commands(&self) -> Result<Arc<Output>, String> {
         if !self.can_generate() {
             return Err(self.generation_unavailable_reason());
         }
-        if air_run {
-            penplot::generate_with_travel(
-                &self.planned,
-                &self.profile,
-                true,
-                self.options.smooth_pen_up,
-            )
-            .map(Arc::new)
-        } else {
-            self.output
-                .clone()
-                .ok_or_else(|| "No valid, current G-code route.".into())
-        }
+        self.output
+            .clone()
+            .ok_or_else(|| "No valid, current G-code route.".into())
     }
 
-    fn open_gcode_snapshot(&mut self, path: Option<PathBuf>, air_run: bool, output: Arc<Output>) {
+    fn open_gcode_snapshot(&mut self, path: Option<PathBuf>, output: Arc<Output>) {
         if path.is_some()
             && let Some(inspection) = &mut self.export_inspection
             && !inspection.layout_only
             && inspection.revision == self.revision
-            && inspection.air_run == air_run
             && Arc::ptr_eq(&inspection.commands, &output)
         {
             // Saving this exact snapshot changes its destination, not the user's inspection.
@@ -942,7 +927,6 @@ impl Studio {
             self.export_inspection = Some(ExportInspection::new(
                 path,
                 self.revision,
-                air_run,
                 output,
                 &self.profile,
             ));
@@ -951,33 +935,29 @@ impl Studio {
         self.switch_workspace(Workspace::Preview);
     }
 
-    fn inspect_gcode(&mut self, air_run: bool) {
-        match self.generate_commands(air_run) {
-            Ok(output) => self.open_gcode_snapshot(None, air_run, output),
+    fn inspect_gcode(&mut self) {
+        match self.generate_commands() {
+            Ok(output) => self.open_gcode_snapshot(None, output),
             Err(error) => self.status = error,
         }
     }
 
-    fn save_colors(&mut self, air: bool) {
-        if !self.can_export(air) {
-            self.status = self.export_unavailable_reason(air);
+    fn save_colors(&mut self) {
+        if !self.can_export() {
+            self.status = self.export_unavailable_reason();
             return;
         }
-        let jobs = match penplot::color_jobs(
-            &self.planned,
-            &self.profile,
-            air,
-            self.options.smooth_pen_up,
-        ) {
-            Ok(jobs) => jobs,
-            Err(e) => {
-                self.status = e;
-                return;
-            }
-        };
+        let jobs =
+            match penplot::color_jobs(&self.planned, &self.profile, self.options.smooth_pen_up) {
+                Ok(jobs) => jobs,
+                Err(e) => {
+                    self.status = e;
+                    return;
+                }
+            };
         let dialog = rfd::FileDialog::new()
             .set_title("Choose a NEW color-pass folder name")
-            .set_file_name(if air { "Color-air-run" } else { "Color-plot" });
+            .set_file_name("Color-plot");
         if let Some(path) = dialog.save_file() {
             match penplot::save_color_jobs(&path, &jobs) {
                 Ok(()) => {
@@ -993,8 +973,8 @@ impl Studio {
         }
     }
 
-    fn save_gcode(&mut self, air_run: bool) {
-        let output = match self.export_commands(air_run) {
+    fn save_gcode(&mut self) {
+        let output = match self.export_commands() {
             Ok(output) => output,
             Err(error) => {
                 self.status = error;
@@ -1002,11 +982,10 @@ impl Studio {
             }
         };
         let aries = self.profile.machine_preset == Some(MachinePreset::VoxelabAries);
-        let (name, extension) = match (aries, air_run) {
-            (true, true) => ("airrun.gcode", "gcode"),
-            (true, false) => ("plot.gcode", "gcode"),
-            (false, true) => ("AIRRUN.GCODE", "GCODE"),
-            (false, false) => ("PLOT.GCODE", "GCODE"),
+        let (name, extension) = if aries {
+            ("plot.gcode", "gcode")
+        } else {
+            ("PLOT.GCODE", "GCODE")
         };
         let mut dialog = rfd::FileDialog::new()
             .add_filter("G-code", &["GCODE", "gcode"])
@@ -1026,18 +1005,8 @@ impl Studio {
             ) {
                 Ok(()) => {
                     self.last_export_dir = path.parent().map(Path::to_path_buf);
-                    self.status = if air_run {
-                        format!(
-                            "Exported {} with the pen up only. Verify clearance at the machine.",
-                            path.display()
-                        )
-                    } else {
-                        format!(
-                            "Exported {}. Run an air plot before making contact.",
-                            path.display()
-                        )
-                    };
-                    self.open_gcode_snapshot(Some(path), air_run, output);
+                    self.status = format!("Exported {}.", path.display());
+                    self.open_gcode_snapshot(Some(path), output);
                 }
                 Err(error) => self.status = format!("Unable to save {}: {error}", path.display()),
             }
@@ -1452,9 +1421,9 @@ impl Studio {
                 )
                 .changed();
             ui.small(if self.japanese {
-                "M203 X/Y、M201 X/Y、M204 P/T のみ。空走にも適用します。移動の F 値や EEPROM は変更しません。"
+                "M203 X/Y、M201 X/Y、M204 P/T のみ。移動の F 値や EEPROM は変更しません。"
             } else {
-                "Only M203 X/Y, M201 X/Y and M204 P/T. Also applies to air runs. Does not change commanded F or write EEPROM."
+                "Only M203 X/Y, M201 X/Y and M204 P/T. Does not change commanded F or write EEPROM."
             });
             if start.enabled {
                 ui.colored_label(WARN, if self.japanese {
@@ -1503,10 +1472,8 @@ impl Studio {
         self.profile = preset.map(Profile::for_machine).unwrap_or_else(Profile::k9);
         self.profile_notices.clear();
         if let Some(preset) = preset {
-            self.air_first = true;
             self.status = preset.notice().into();
         } else {
-            self.air_first = true;
             self.options.smooth_pen_up = true;
             self.status = "Loaded K9 starting values. Measure your machine before export.".into();
         }
@@ -1520,9 +1487,6 @@ impl Studio {
         {
             Ok((profile, notices)) => {
                 self.pending_generation = None;
-                if profile.machine_preset.is_some() {
-                    self.air_first = true;
-                }
                 self.profile = profile;
                 self.profile_notices = notices;
                 self.status =
@@ -1770,12 +1734,7 @@ fn calculate_plan(revision: u64, snapshot: &Snapshot, profile: &Profile) -> Plan
         let output = if plan.strokes.is_empty() {
             Err("No drawable paths remain after filtering".into())
         } else {
-            penplot::generate_with_travel(
-                &plan.strokes,
-                profile,
-                false,
-                snapshot.options.smooth_pen_up,
-            )
+            penplot::generate_with_travel(&plan.strokes, profile, snapshot.options.smooth_pen_up)
         };
         Ok((plan.strokes, output))
     });
@@ -2768,7 +2727,7 @@ mod tests {
             draw_frame(&mut app);
         }
         app.switch_workspace(Workspace::Edit);
-        app.inspect_gcode(false);
+        app.inspect_gcode();
         draw_frame(&mut app);
     }
 
@@ -2779,17 +2738,17 @@ mod tests {
         app.add_mark(vec![Point::new(10.0, 10.0), Point::new(25.0, 10.0)], false)
             .unwrap();
         app.rebuild();
-        let off = app.generate_commands(true).unwrap();
+        let off = app.generate_commands().unwrap();
         assert!(!off.gcode.contains("M203"));
-        app.inspect_gcode(true);
+        app.inspect_gcode();
         let old_preview_revision = app.export_inspection.as_ref().unwrap().revision;
 
         app.profile.k9_start_gcode.as_mut().unwrap().enabled = true;
         app.invalidate();
-        assert!(app.generate_commands(true).is_err());
+        assert!(app.generate_commands().is_err());
         assert_ne!(app.revision, old_preview_revision);
         app.rebuild();
-        let on = app.generate_commands(true).unwrap();
+        let on = app.generate_commands().unwrap();
         assert!(on.gcode.contains("M203 X100 Y100"));
         assert_eq!(
             off.gcode
@@ -2808,20 +2767,19 @@ mod tests {
         app.profile.k9_start_gcode.as_mut().unwrap().code = "G91".into();
         app.invalidate();
         app.rebuild();
-        assert!(app.generate_commands(false).is_err() && app.generate_commands(true).is_err());
+        assert!(app.generate_commands().is_err() && app.generate_commands().is_err());
         assert!(app.error.as_ref().unwrap().contains("K9 start G-code"));
     }
 
     #[test]
     fn export_requires_current_valid_route_without_a_manual_confirmation() {
         let mut app = Studio::default();
-        assert!(app.air_first);
         assert!(!app.can_generate());
         app.add_mark(vec![Point::new(10.0, 10.0), Point::new(25.0, 10.0)], false)
             .unwrap();
         app.rebuild();
         assert!(app.can_generate());
-        assert!(penplot::generate_air_run(&app.planned, &app.profile).is_ok());
+        assert!(penplot::generate(&app.planned, &app.profile).is_ok());
         let old_report = calculate_plan(app.revision, &app.snapshot(), &app.profile);
         let (sender, receiver) = mpsc::channel();
         sender.send(old_report).unwrap();
@@ -2843,13 +2801,11 @@ mod tests {
             .unwrap();
         original.rebuild();
         let project = Project::from_json(&original.as_project().to_json().unwrap()).unwrap();
-        original.air_first = false;
         assert!(original.can_generate());
         original.apply_project(PathBuf::from("example.penplot"), project);
         assert!(!original.project_dirty);
         assert!(original.preview_dirty);
         assert!(!original.can_generate());
-        assert!(original.air_first);
         assert!(original.undo.is_empty());
         assert_eq!(original.layers.len(), 1);
         original.rebuild();
@@ -3092,7 +3048,7 @@ mod tests {
         assert_eq!(app.placement_bounds().unwrap()[0], Point::new(70., 65.));
         app.selected = Some(Selection::Layer(0));
         assert_eq!(app.placement_bounds().unwrap(), bounds_a);
-        let original = app.generate_commands(false).unwrap().gcode.clone();
+        let original = app.generate_commands().unwrap().gcode.clone();
         let fixed = app.planned[1].points.clone();
         let fixed_command = "G1 X86.000 Y72.000 F1800.000";
         assert!(original.contains(fixed_command));
@@ -3158,13 +3114,13 @@ mod tests {
         app.rebuild();
         assert_eq!(app.planned[1].points, fixed);
         assert!(
-            app.generate_commands(false)
+            app.generate_commands()
                 .unwrap()
                 .gcode
                 .contains(fixed_command)
         );
         assert!(
-            app.generate_commands(false)
+            app.generate_commands()
                 .unwrap()
                 .gcode
                 .contains("G1 X60.000 Y60.000 F1800.000")
@@ -3174,12 +3130,12 @@ mod tests {
         reopened.apply_project(PathBuf::from("example.penplot"), project);
         reopened.rebuild();
         assert_eq!(
-            reopened.generate_commands(false).unwrap().gcode,
-            app.generate_commands(false).unwrap().gcode,
+            reopened.generate_commands().unwrap().gcode,
+            app.generate_commands().unwrap().gcode,
         );
         app.undo();
         app.rebuild();
-        assert_eq!(app.generate_commands(false).unwrap().gcode, original);
+        assert_eq!(app.generate_commands().unwrap().gcode, original);
     }
 
     #[test]
@@ -3234,13 +3190,13 @@ mod tests {
             .unwrap();
         app.rebuild();
         let path = PathBuf::from("PLOT.GCODE");
-        let output = app.generate_commands(false).unwrap();
+        let output = app.generate_commands().unwrap();
         assert!(Arc::ptr_eq(&output, app.output.as_ref().unwrap()));
-        app.open_gcode_snapshot(Some(path.clone()), false, output);
+        app.open_gcode_snapshot(Some(path.clone()), output);
         let exported = app.revision;
         app.options.x += 15.0;
         app.invalidate();
-        assert!(app.generate_commands(false).is_err());
+        assert!(app.generate_commands().is_err());
         let current = app.export_inspection.as_ref().unwrap();
         assert_eq!(current.revision, exported);
         assert_ne!(current.revision, app.revision);
@@ -3248,11 +3204,11 @@ mod tests {
         assert_eq!(current.title(), "Exported plot G-code");
         assert!(app.show_gcode);
         app.rebuild();
-        app.inspect_gcode(true);
+        app.inspect_gcode();
         let inspection = app.export_inspection.unwrap();
         assert_eq!(inspection.revision, app.revision);
         assert!(inspection.path.is_none());
-        assert_eq!(inspection.title(), "Generated air-run G-code");
+        assert_eq!(inspection.title(), "Generated plot G-code");
     }
 
     #[test]
@@ -3278,29 +3234,22 @@ mod tests {
     }
 
     #[test]
-    fn tab_preview_and_air_export_share_current_curve_setting() {
+    fn tab_preview_and_export_share_current_curve_setting() {
         let mut app = Studio::default();
         app.add_mark(vec![Point::new(5., 5.), Point::new(10., 10.)], false)
             .unwrap();
         app.add_mark(vec![Point::new(30., 10.), Point::new(35., 5.)], false)
             .unwrap();
         app.rebuild();
-        assert!(
-            app.generate_commands(false)
-                .unwrap()
-                .curved_travel
-                .is_empty()
-        );
+        assert!(app.generate_commands().unwrap().curved_travel.is_empty());
         app.record_layers();
         app.options.smooth_pen_up = true;
         app.invalidate();
-        assert!(app.generate_commands(false).is_err());
+        assert!(app.generate_commands().is_err());
         app.rebuild();
-        let plot = app.generate_commands(false).unwrap();
-        let air = app.generate_commands(true).unwrap();
+        let plot = app.generate_commands().unwrap();
         let curve = &plot.curved_travel[0];
-        assert_eq!(curve.paper_points, air.curved_travel[0].paper_points);
-        let sim = export_preview::Simulation::from_commands(&plot.gcode, &app.profile, false);
+        let sim = export_preview::Simulation::from_commands(&plot.gcode, &app.profile);
         let points: Vec<_> = sim
             .moves
             .iter()

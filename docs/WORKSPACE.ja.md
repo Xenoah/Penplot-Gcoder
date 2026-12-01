@@ -1,4 +1,4 @@
-# 取り込み・編集・生成・確認・出力（v0.18.0）
+# 取り込み・編集・生成・確認・出力（v0.18.1）
 
 ## 基本の流れ
 
@@ -17,10 +17,10 @@
 | 編集後・生成前 | Generate G-code |
 | 生成済みでEditへ戻った | Review G-code（同じ生成結果へ戻る） |
 | 生成済みPreview | Export G-code… |
-| 生成後に配置・設定・Air runを変更 | Regenerate G-code |
+| 生成後に配置・設定を変更 | Regenerate G-code |
 | 未確定の文字・画像・移動 | 確定操作を案内。生成と出力は待機 |
 
-古いプレビューは保持して「Snapshot of earlier commands」と表示します。Air runの切替も再生成が必要です。**Air run (pen up)** は全経路ペン上げの空走です。描画用ファイルを作るときはオフにして生成します。
+古いプレビューは保持して「Snapshot of earlier commands」と表示します。v0.18.1でAirRunモードは廃止しました。Generateは常に描画用G-codeを生成します。
 
 ## 出力制限のある機種の経路確認
 

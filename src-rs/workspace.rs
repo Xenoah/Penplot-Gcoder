@@ -81,7 +81,7 @@ impl Studio {
             WorkflowAction::Import
         } else if self.workspace == Workspace::Import {
             WorkflowAction::Edit
-        } else if self.can_export(self.air_first) {
+        } else if self.can_export() {
             if self.workspace == Workspace::Preview {
                 WorkflowAction::Export
             } else {
@@ -117,10 +117,6 @@ impl Studio {
                 }
             }
             ui.separator();
-            ui.checkbox(&mut self.air_first, "Air run (pen up)")
-                .on_hover_text(
-                    "Generate a pen-up-only file for checking clearance. Turn off for drawing.",
-                );
             let action = self.workflow_action();
             let label = match action {
                 WorkflowAction::Import => "Add artwork…",
@@ -154,10 +150,10 @@ impl Studio {
                     WorkflowAction::Import => self.select_files(ctx),
                     WorkflowAction::Edit => self.switch_workspace(Workspace::Edit),
                     WorkflowAction::FinishImport => self.switch_workspace(Workspace::Import),
-                    WorkflowAction::Generate => self.request_generation(self.air_first),
+                    WorkflowAction::Generate => self.request_generation(),
                     WorkflowAction::Layout => self.inspect_layout(),
                     WorkflowAction::Review => self.switch_workspace(Workspace::Preview),
-                    WorkflowAction::Export => self.save_gcode(self.air_first),
+                    WorkflowAction::Export => self.save_gcode(),
                     _ => {}
                 }
             }
@@ -165,7 +161,7 @@ impl Studio {
                 ui.menu_button("More exports", |ui| {
                     if ui.button("Export colors…").clicked() {
                         ui.close();
-                        self.save_colors(self.air_first);
+                        self.save_colors();
                     }
                 });
             }
@@ -187,7 +183,7 @@ impl Studio {
                     "Layout preview only. Machine G-code export is still blocked.",
                 ),
             );
-        } else if self.export_inspection.is_some() && !self.can_export(self.air_first) {
+        } else if self.export_inspection.is_some() && !self.can_export() {
             ui.colored_label(
                 WARN,
                 tr(self.japanese, "Changed — regenerate before export"),
@@ -473,49 +469,49 @@ impl Studio {
         }
     }
 
-    pub(super) fn can_export(&self, air: bool) -> bool {
+    pub(super) fn can_export(&self) -> bool {
         self.can_generate()
             && self
                 .export_inspection
                 .as_ref()
-                .is_some_and(|i| !i.layout_only && i.revision == self.revision && i.air_run == air)
+                .is_some_and(|i| !i.layout_only && i.revision == self.revision)
     }
 
-    pub(super) fn export_unavailable_reason(&self, air: bool) -> String {
+    pub(super) fn export_unavailable_reason(&self) -> String {
         if !self.can_generate() {
             return self.generation_unavailable_reason();
         }
         match &self.export_inspection {
             None => "Click Generate G-code, review its Preview, then Export.".into(),
-            Some(i) if i.revision != self.revision || i.air_run != air => {
-                "The job or Air run setting changed. Generate G-code again before Export.".into()
+            Some(i) if i.revision != self.revision => {
+                "The job changed. Generate G-code again before Export.".into()
             }
             _ => "Generated G-code is ready to export.".into(),
         }
     }
 
-    pub(super) fn export_commands(&self, air: bool) -> Result<Arc<Output>, String> {
-        if !self.can_export(air) {
-            return Err(self.export_unavailable_reason(air));
+    pub(super) fn export_commands(&self) -> Result<Arc<Output>, String> {
+        if !self.can_export() {
+            return Err(self.export_unavailable_reason());
         }
         Ok(self.export_inspection.as_ref().unwrap().commands.clone())
     }
 
-    pub(super) fn request_generation(&mut self, air_run: bool) {
+    pub(super) fn request_generation(&mut self) {
         if self.can_request_generation() && (self.preview_dirty || self.plan_task.is_some()) {
-            self.pending_generation = Some((self.revision, air_run));
+            self.pending_generation = Some(self.revision);
             self.status = "Generating the current job…".into();
         } else {
             self.pending_generation = None;
-            self.inspect_gcode(air_run);
+            self.inspect_gcode();
         }
     }
 
     pub(super) fn finish_pending_generation(&mut self) {
         if self.pending_generation.is_some() && !self.preview_dirty && self.plan_task.is_none() {
-            let (revision, air_run) = self.pending_generation.take().unwrap();
+            let revision = self.pending_generation.take().unwrap();
             if revision == self.revision {
-                self.inspect_gcode(air_run);
+                self.inspect_gcode();
             }
         }
     }
@@ -524,6 +520,43 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_and_reloaded_projects_generate_drawing_commands_without_a_mode_switch() {
+        for preset in [None, Some(MachinePreset::VoxelabAries)] {
+            let mut app = Studio::default();
+            app.apply_machine_preset(preset);
+            if preset.is_some() {
+                app.profile.pen_down_z = 12.;
+                app.profile.pen_up_z = 16.;
+            }
+            app.add_mark(vec![Point::new(90., 90.), Point::new(100., 90.)], false)
+                .unwrap();
+            app.rebuild();
+            app.request_generation();
+            let commands = app.export_commands().unwrap();
+            assert!(commands.gcode.contains(if preset.is_some() {
+                "G1 Z12.000"
+            } else {
+                "G1 Z2.000"
+            }));
+            assert!(
+                export_preview::Simulation::from_commands(&commands.gcode, &app.profile).down_count
+                    > 0
+            );
+            let project = Project::from_json(&app.as_project().to_json().unwrap()).unwrap();
+            let profile = project.profile.clone();
+            app.apply_project(PathBuf::from("saved.penplot"), project);
+            app.rebuild();
+            assert!(!app.can_export());
+            app.request_generation();
+            assert_eq!(app.profile, profile);
+            assert_eq!(app.export_commands().unwrap().gcode, commands.gcode);
+            let ctx = egui::Context::default();
+            let frame = ctx.run(egui::RawInput::default(), |ctx| app.update_ui(ctx));
+            assert!(!frame.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.job.text.to_lowercase().contains("air run"))));
+        }
+    }
 
     #[test]
     fn aries_edit_generate_preview_export_refreshes_the_selected_job_mode() {
@@ -535,22 +568,21 @@ mod tests {
         assert_eq!(app.workflow_action(), WorkflowAction::Layout);
         app.profile.pen_down_z = 12.;
         app.profile.pen_up_z = 16.;
-        app.air_first = false;
         app.invalidate();
         app.rebuild();
-        app.request_generation(false);
+        app.request_generation();
         assert_eq!(app.workspace, Workspace::Preview);
         assert_eq!(app.workflow_action(), WorkflowAction::Export);
-        let first = app.export_commands(false).unwrap();
+        let first = app.export_commands().unwrap();
         assert!(first.gcode.contains("M603 MINX"));
         assert!(!first.gcode.lines().any(|s| s == "G28"));
         app.switch_workspace(Workspace::Edit);
         app.profile.aries_job.as_mut().unwrap().home_before_run = true;
         app.invalidate();
         app.rebuild();
-        assert!(!app.can_export(false));
-        app.request_generation(false);
-        let second = app.export_commands(false).unwrap();
+        assert!(!app.can_export());
+        app.request_generation();
+        let second = app.export_commands().unwrap();
         assert!(!Arc::ptr_eq(&first, &second));
         assert!(second.gcode.contains("G28\nM132 X Y Z A B"));
         assert!(app.profile.plot_command_range(&second.gcode).is_ok());
@@ -572,7 +604,7 @@ mod tests {
             assert_eq!(app.workspace, Workspace::Preview);
             assert_eq!(app.workflow_action(), WorkflowAction::Review);
             assert!(app.profile.export_blocker().is_some());
-            assert!(app.export_commands(false).is_err());
+            assert!(app.export_commands().is_err());
             app.options.x += 1.;
             app.invalidate();
             assert!(!app.can_inspect_layout());
@@ -594,30 +626,25 @@ mod tests {
             .unwrap();
         app.rebuild();
         assert_eq!(app.workflow_action(), WorkflowAction::Generate);
-        app.request_generation(app.air_first);
+        app.request_generation();
         assert_eq!(app.workflow_action(), WorkflowAction::Export);
-        let commands = app.export_commands(app.air_first).unwrap();
+        let commands = app.export_commands().unwrap();
         app.switch_workspace(Workspace::Edit);
         assert_eq!(app.workflow_action(), WorkflowAction::Review);
-        assert!(Arc::ptr_eq(
-            &commands,
-            &app.export_commands(app.air_first).unwrap()
-        ));
-        app.air_first = !app.air_first;
-        assert_eq!(app.workflow_action(), WorkflowAction::Generate);
-        assert!(!app.can_export(app.air_first));
-        app.request_generation(app.air_first);
+        assert!(Arc::ptr_eq(&commands, &app.export_commands().unwrap()));
+        assert_eq!(app.workflow_action(), WorkflowAction::Review);
+        assert!(app.can_export());
         app.options.x += 1.;
         app.invalidate();
         assert_eq!(app.workflow_action(), WorkflowAction::Generate);
-        app.request_generation(app.air_first);
+        app.request_generation();
         assert_eq!(app.workflow_action(), WorkflowAction::Wait("Generating…"));
         app.rebuild();
         app.finish_pending_generation();
         assert_eq!(app.workflow_action(), WorkflowAction::Export);
         app.raster_import.extend(vec![PathBuf::from("pending.png")]);
         assert_eq!(app.workflow_action(), WorkflowAction::FinishImport);
-        assert!(!app.can_export(app.air_first));
+        assert!(!app.can_export());
         app.switch_workspace(Workspace::Import);
         assert_eq!(
             app.workflow_action(),
@@ -717,27 +744,21 @@ mod tests {
         };
         click(&mut app, "Generate G-code");
         assert_eq!(app.workspace, Workspace::Preview);
-        let original = app.export_commands(app.air_first).unwrap();
+        let original = app.export_commands().unwrap();
         app.switch_workspace(Workspace::Edit);
         click(&mut app, "Review G-code");
         assert_eq!(app.workspace, Workspace::Preview);
-        assert!(Arc::ptr_eq(
-            &original,
-            &app.export_commands(app.air_first).unwrap()
-        ));
+        assert!(Arc::ptr_eq(&original, &app.export_commands().unwrap()));
         app.options.x += 2.;
         app.invalidate();
         app.rebuild();
         click(&mut app, "Regenerate G-code");
-        assert_ne!(
-            original.gcode,
-            app.export_commands(app.air_first).unwrap().gcode
-        );
+        assert_ne!(original.gcode, app.export_commands().unwrap().gcode);
         app.options.x = -1000.;
         app.invalidate();
         app.rebuild();
         assert_eq!(app.workflow_action(), WorkflowAction::Blocked);
-        assert!(!app.can_export(app.air_first));
+        assert!(!app.can_export());
     }
 
     #[test]
@@ -747,31 +768,31 @@ mod tests {
             .unwrap();
         app.rebuild();
         assert!(app.can_generate());
-        assert!(!app.can_export(false));
+        assert!(!app.can_export());
         app.switch_workspace(Workspace::Preview);
         let ctx = egui::Context::default();
         let _ = ctx.run(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| app.preview_workspace(ui));
         });
         assert!(app.export_inspection.is_none()); // Visiting Preview cannot generate.
-        app.request_generation(false);
+        app.request_generation();
         assert_eq!(app.workspace, Workspace::Preview);
-        let saved = app.export_commands(false).unwrap();
+        let saved = app.export_commands().unwrap();
         assert!(Arc::ptr_eq(
             &saved,
             &app.export_inspection.as_ref().unwrap().commands
         ));
-        assert!(!app.can_export(true));
+        assert!(app.can_export());
         app.options.x += 3.;
         app.invalidate();
         app.rebuild();
-        assert!(app.export_commands(false).is_err());
-        app.request_generation(false);
-        assert_ne!(saved.gcode, app.export_commands(false).unwrap().gcode);
-        app.request_generation(true);
-        assert!(app.can_export(true) && !app.can_export(false));
-        let air = app.export_commands(true).unwrap();
-        assert_eq!(air.gcode, app.generate_commands(true).unwrap().gcode);
+        assert!(app.export_commands().is_err());
+        app.request_generation();
+        assert_ne!(saved.gcode, app.export_commands().unwrap().gcode);
+        app.request_generation();
+        assert!(app.can_export());
+        let plot = app.export_commands().unwrap();
+        assert_eq!(plot.gcode, app.generate_commands().unwrap().gcode);
     }
 
     #[test]
@@ -783,11 +804,11 @@ mod tests {
         let source = app.layers[0].strokes.clone();
         app.options.continuous_text = false;
         app.rebuild();
-        app.request_generation(false);
-        let before = app.export_commands(false).unwrap();
+        app.request_generation();
+        let before = app.export_commands().unwrap();
         app.options.continuous_text = true;
         app.invalidate();
-        assert!(app.export_commands(false).is_err());
+        assert!(app.export_commands().is_err());
         app.rebuild();
         assert!(app.planned.len() < source.len() / 2);
         assert!(
@@ -795,8 +816,8 @@ mod tests {
                 .iter()
                 .all(|target| *target == Some(object_edit::Selection::Layer(0)))
         );
-        app.request_generation(false);
-        let after = app.export_commands(false).unwrap();
+        app.request_generation();
+        let after = app.export_commands().unwrap();
         assert!(after.seconds < before.seconds);
         assert_eq!(source, app.layers[0].strokes);
         let saved = app.as_project().to_json().unwrap();
@@ -806,8 +827,8 @@ mod tests {
             Project::from_json(&saved).unwrap(),
         );
         restored.rebuild();
-        restored.request_generation(false);
-        assert_eq!(restored.export_commands(false).unwrap().gcode, after.gcode);
+        restored.request_generation();
+        assert_eq!(restored.export_commands().unwrap().gcode, after.gcode);
     }
 
     #[test]
@@ -815,7 +836,7 @@ mod tests {
         let mut app = Studio::default();
         app.add_mark(vec![Point::new(10., 10.), Point::new(30., 20.)], false)
             .unwrap();
-        app.request_generation(false);
+        app.request_generation();
         assert!(app.pending_generation.is_some());
         app.options.x += 2.;
         app.invalidate();
@@ -823,7 +844,7 @@ mod tests {
         app.rebuild();
         app.finish_pending_generation();
         assert!(app.export_inspection.is_none());
-        assert!(!app.can_export(false));
+        assert!(!app.can_export());
     }
 
     #[test]
@@ -833,25 +854,15 @@ mod tests {
             .unwrap();
         app.rebuild();
         assert!(app.can_generate());
-        app.inspect_gcode(false);
+        app.inspect_gcode();
 
-        app.pending_generation = Some((app.revision, false));
-        app.air_first = false;
+        app.pending_generation = Some(app.revision);
         app.apply_machine_preset(Some(MachinePreset::BambuP1s));
         app.rebuild();
         assert!(app.pending_generation.is_none());
         assert!(!app.can_generate());
-        assert!(app.air_first);
-        assert!(
-            app.generate_commands(false)
-                .unwrap_err()
-                .contains("layout-only")
-        );
-        assert!(
-            app.generate_commands(true)
-                .unwrap_err()
-                .contains("layout-only")
-        );
+        assert!(app.generate_commands().unwrap_err().contains("layout-only"));
+        assert!(app.generate_commands().unwrap_err().contains("layout-only"));
         assert_eq!(app.planned.len(), 1);
         assert_eq!(app.layers.len(), 1);
 
@@ -867,18 +878,8 @@ mod tests {
         app.invalidate();
         app.rebuild();
         assert!(app.can_generate());
-        assert!(
-            app.generate_commands(false)
-                .unwrap()
-                .gcode
-                .contains("G1 Z2.000")
-        );
-        assert!(
-            !app.generate_commands(true)
-                .unwrap()
-                .gcode
-                .contains("G1 Z2.000")
-        );
+        assert!(app.generate_commands().unwrap().gcode.contains("G1 Z2.000"));
+        assert!(app.generate_commands().unwrap().gcode.contains("G1 Z6.000"));
     }
 
     #[test]
@@ -891,10 +892,10 @@ mod tests {
         app.frame.shift = Vec2::new(45., -12.);
         app.import_options.threshold = 87;
         app.selected = Some(Selection::Layer(0));
-        app.inspect_gcode(false);
+        app.inspect_gcode();
         let revision = app.revision;
         let history = app.undo.len();
-        let snapshot = app.generate_commands(false).unwrap();
+        let snapshot = app.generate_commands().unwrap();
         let inspection_ptr = app.export_inspection.as_ref().unwrap() as *const ExportInspection;
         for workspace in [Workspace::Import, Workspace::Preview, Workspace::Edit] {
             app.switch_workspace(workspace);
@@ -905,7 +906,7 @@ mod tests {
             assert_eq!(app.frame.zoom, 2.25);
             assert_eq!(app.frame.shift, Vec2::new(45., -12.));
             assert!(app.can_generate());
-            assert_eq!(app.generate_commands(false).unwrap().gcode, snapshot.gcode);
+            assert_eq!(app.generate_commands().unwrap().gcode, snapshot.gcode);
         }
         app.options.x = f64::NAN;
         app.invalidate();
@@ -914,7 +915,7 @@ mod tests {
             app.switch_workspace(workspace);
             assert!(!app.can_generate());
             assert!(
-                app.generate_commands(false)
+                app.generate_commands()
                     .unwrap_err()
                     .contains("Cannot export")
             );
@@ -934,8 +935,8 @@ mod tests {
         assert!(app.can_generate());
         app.options.scale = f64::NAN;
         app.invalidate();
-        app.request_generation(false);
-        assert_eq!(app.pending_generation, Some((app.revision, false)));
+        app.request_generation();
+        assert_eq!(app.pending_generation, Some(app.revision));
         app.rebuild();
         app.finish_pending_generation();
         assert!(app.pending_generation.is_none());
@@ -956,7 +957,7 @@ mod tests {
                 let revision = app.revision;
                 let history = app.undo.len();
                 let original = app.options.clone();
-                let commands = app.generate_commands(false).unwrap();
+                let commands = app.generate_commands().unwrap();
                 let bounds = app.placement_bounds().unwrap();
                 app.placement_drag = Some(PlacementDrag {
                     bounds,
@@ -982,20 +983,20 @@ mod tests {
                 assert_eq!(app.undo.len(), history);
                 assert!(!app.project_dirty);
                 assert!(app.can_generate());
-                assert_eq!(app.generate_commands(false).unwrap().gcode, commands.gcode);
+                assert_eq!(app.generate_commands().unwrap().gcode, commands.gcode);
             }
         }
     }
 
     #[test]
-    fn saved_preview_survives_edits_and_inspect_uses_current_air_run_setting() {
+    fn saved_preview_survives_edits_and_regeneration_uses_current_job() {
         let mut app = Studio::default();
         app.add_mark(vec![Point::new(10., 10.), Point::new(22., 20.)], false)
             .unwrap();
         app.rebuild();
         let saved_revision = app.revision;
-        let commands = app.generate_commands(false).unwrap();
-        app.open_gcode_snapshot(Some(PathBuf::from("saved.GCODE")), false, commands);
+        let commands = app.generate_commands().unwrap();
+        app.open_gcode_snapshot(Some(PathBuf::from("saved.GCODE")), commands);
         app.switch_workspace(Workspace::Edit);
         app.options.x += 5.;
         app.invalidate();
@@ -1014,10 +1015,9 @@ mod tests {
         });
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Text(text) if text.galley.job.text.contains("Snapshot of earlier commands"))));
-        app.air_first = true;
-        app.inspect_gcode(app.air_first);
+        app.inspect_gcode();
         let inspection = app.export_inspection.as_ref().unwrap();
-        assert_eq!(inspection.title(), "Generated air-run G-code");
+        assert_eq!(inspection.title(), "Generated plot G-code");
         assert_eq!(inspection.revision, app.revision);
         assert!(inspection.path.is_none());
     }

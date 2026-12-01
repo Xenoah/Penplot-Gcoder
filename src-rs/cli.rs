@@ -8,13 +8,12 @@ const HELP: &str = r#"penplot | offline pen-plotter compiler
 
   penplot check [OPTIONS] ART.svg [SECOND.dxf ...]
   penplot convert --profile MEASURED.json --calibrated -o DRAW.GCODE [OPTIONS] ART
-  penplot convert --calibrated [--air-run] -o DRAW.GCODE SAVED.penplot
+  penplot convert --calibrated -o DRAW.GCODE SAVED.penplot
   penplot profile-init OUTPUT.json [--k9 | --p1s | --aries]
   penplot profile-migrate OLD.json OUTPUT.json
 
   --profile FILE       measured native JSON, or migrate a legacy printer preset
   --calibrated         confirm HOME, clearance, contact height, offset and limits
-  --air-run            keep Z at clearance even on drawing moves
   --fit MM             center and fit with this margin; excludes --scale/--x/--y
   --scale RATIO        1 = original metric size
   --rotate DEG         rotate counter-clockwise before placement
@@ -59,7 +58,7 @@ An optional K9 k9_lift_mm overrides Clearance Z with Draw Z + lift.
 liftup_delay is the wait in ms before the vertical lift.
 The K9 profile pre-fills k9_start_gcode.code; set k9_start_gcode.enabled to
 true only to test the experimental M203 X/Y, M201 X/Y and M204 P/T preamble.
-This does not change commanded feeds or save EEPROM, and affects air runs too.
+This does not change commanded feeds or save EEPROM.
 "#;
 type Args = std::vec::IntoIter<OsString>;
 fn value(it: &mut Args, key: &str) -> Result<OsString, String> {
@@ -134,7 +133,7 @@ fn run(mut it: Args) -> Result<(), String> {
     }
     let (mut profile, mut output) = (None, None);
     let (mut opts, mut import) = (JobOptions::default(), ImportOptions::default());
-    let (mut calibrated, mut air, mut placement, mut margin) = (false, false, false, None);
+    let (mut calibrated, mut placement, mut margin) = (false, false, None);
     let mut files = Vec::new();
     let mut supplied_job_settings = false;
     let mut minimum = None;
@@ -153,7 +152,6 @@ fn run(mut it: Args) -> Result<(), String> {
                     | "--output"
                     | "-o"
                     | "--calibrated"
-                    | "--air-run"
                     | "--colors-dir"
                     | "--min-image-stroke"
                     | "--continuous-text"
@@ -174,7 +172,7 @@ fn run(mut it: Args) -> Result<(), String> {
             "--profile" => profile = Some(PathBuf::from(value(&mut it, "--profile")?)),
             "--output" | "-o" => output = Some(PathBuf::from(value(&mut it, "output")?)),
             "--calibrated" => calibrated = true,
-            "--air-run" => air = true,
+            "--air-run" => return Err("--air-run has been removed. No file was written. Remove the option to generate drawing G-code.".into()),
             "--colors-dir" => colors_dir = Some(PathBuf::from(value(&mut it, "--colors-dir")?)),
             "--continuous-text" => continuous_text = Some(true),
             "--separate-text" => continuous_text = Some(false),
@@ -383,17 +381,16 @@ fn run(mut it: Args) -> Result<(), String> {
         println!("{} paths | layout only: {reason}", routes.len());
         return Ok(());
     }
-    let program = penplot::generate_with_travel(&routes, &p, air, opts.smooth_pen_up)?;
+    let program = penplot::generate_with_travel(&routes, &p, opts.smooth_pen_up)?;
     println!(
-        "{} paths | draw {:.2} mm | travel between paths {:.2} mm | ideal motion {:.1} s | {}",
+        "{} paths | draw {:.2} mm | travel between paths {:.2} mm | ideal motion {:.1} s | PLOT",
         routes.len(),
         program.draw_mm,
         program.travel_mm,
-        program.seconds,
-        if air { "AIR RUN" } else { "PLOT" }
+        program.seconds
     );
     if let Some(path) = colors_dir {
-        let jobs = penplot::color_jobs(&routes, &p, air, opts.smooth_pen_up)?;
+        let jobs = penplot::color_jobs(&routes, &p, opts.smooth_pen_up)?;
         penplot::save_color_jobs(&path, &jobs)?;
         println!(
             "Wrote {} pen passes to {}. Follow PENS.txt; keep paper and XY origin fixed.",

@@ -777,7 +777,7 @@ mod tests {
         let draft = prepare(&app, None, "O");
         app.apply_text(&draft).unwrap();
         app.rebuild();
-        let expected = app.generate_commands(false).unwrap().gcode.clone();
+        let expected = app.generate_commands().unwrap().gcode.clone();
         let json = app.as_project().to_json().unwrap();
         let value: serde_json::Value = serde_json::from_slice(&json).unwrap();
         assert!(value["layers"][0]["text"].get("trace").is_none());
@@ -793,7 +793,7 @@ mod tests {
         assert_eq!(restored.layers[0].strokes.len(), 2);
         app.layers[0].strokes = restored.layers[0].strokes.clone().into();
         app.rebuild();
-        assert_eq!(app.generate_commands(false).unwrap().gcode, expected);
+        assert_eq!(app.generate_commands().unwrap().gcode, expected);
     }
 
     #[test]

@@ -202,7 +202,6 @@ fn cli_refuses_unsafe_exports_and_does_not_clobber() {
         "--profile",
         "machine.json",
         "--calibrated",
-        "--air-run",
         "--fit",
         "5",
         "-o",
@@ -216,13 +215,12 @@ fn cli_refuses_unsafe_exports_and_does_not_clobber() {
         String::from_utf8_lossy(&out.stderr)
     );
     let data = std::fs::read_to_string(dir.path().join("A.GCODE")).unwrap();
-    assert!(data.starts_with("; AIR RUN:"));
+    assert!(data.contains("G1 Z2.000"));
     let args2 = [
         "convert",
         "--profile",
         "machine.json",
         "--calibrated",
-        "--air-run",
         "--fit",
         "5",
         "-o",
@@ -265,8 +263,8 @@ fn cli_k9_start_is_prefilled_but_only_emitted_when_enabled() {
     let exact = "M203 X100 Y100\nM201 X200 Y200\nM204 P100 T200";
     assert_eq!(profile["k9_start_gcode"]["code"], exact);
     assert_eq!(profile["k9_start_gcode"]["enabled"], false);
-    let convert = |output, air| {
-        let mut args = vec![
+    let convert = |output| {
+        let args = vec![
             "convert",
             "--profile",
             "k9.json",
@@ -275,20 +273,17 @@ fn cli_k9_start_is_prefilled_but_only_emitted_when_enabled() {
             output,
             "art.svg",
         ];
-        if air {
-            args.insert(1, "--air-run");
-        }
         cmd(&args)
     };
-    assert!(convert("off.gcode", true).status.success());
+    assert!(convert("off.gcode").status.success());
     let off = read("off.gcode");
     assert!(!off.contains("M203"));
     assert!(off.contains("F2400.000"));
 
     profile["k9_start_gcode"]["enabled"] = true.into();
     write("k9.json", &serde_json::to_vec(&profile).unwrap());
-    for (name, air) in [("on.gcode", false), ("air-on.gcode", true)] {
-        let result = convert(name, air);
+    for name in ["on.gcode", "on-repeat.gcode"] {
+        let result = convert(name);
         assert!(
             result.status.success(),
             "{}",
@@ -301,10 +296,10 @@ fn cli_k9_start_is_prefilled_but_only_emitted_when_enabled() {
         assert_eq!(on.matches("M203").count(), 1);
         assert!(on.contains("F2400.000"));
         assert!(!on.contains("M500"));
-        assert_eq!(on.contains("G1 Z2.000"), !air);
+        assert!(on.contains("G1 Z2.000"));
     }
     assert_eq!(
-        read("air-on.gcode")
+        read("on-repeat.gcode")
             .lines()
             .filter(|l| l.starts_with("G1"))
             .collect::<Vec<_>>(),
@@ -329,7 +324,7 @@ fn cli_k9_start_is_prefilled_but_only_emitted_when_enabled() {
     ] {
         profile["k9_start_gcode"]["code"] = disallowed.into();
         write("k9.json", &serde_json::to_vec(&profile).unwrap());
-        let result = convert("bad.gcode", true);
+        let result = convert("bad.gcode");
         assert!(!result.status.success(), "accepted {disallowed}");
         assert!(String::from_utf8_lossy(&result.stderr).contains("K9 start G-code line"));
         assert!(!dir.path().join("bad.gcode").exists());
@@ -337,7 +332,7 @@ fn cli_k9_start_is_prefilled_but_only_emitted_when_enabled() {
 
     profile["k9_start_gcode"]["code"] = "M204 T150 P100 ; M500 is not executable".into();
     write("k9.json", &serde_json::to_vec(&profile).unwrap());
-    assert!(convert("edit.gcode", true).status.success());
+    assert!(convert("edit.gcode").status.success());
     assert!(read("edit.gcode").contains("\nM204 T150 P100\n"));
     assert!(!read("edit.gcode").contains("M500"));
 }
@@ -351,7 +346,7 @@ fn cli_k9_start_and_quadratic_travel_coexist_without_changing_draw_commands() {
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="50mm" viewBox="0 0 50 50"><path d="M5 45 L10 40 M30 40 L35 45" fill="none" stroke="black"/></svg>"#,
     )
     .unwrap();
-    let convert = |prefix: bool, smooth: bool, air: bool, out: &str| {
+    let convert = |prefix: bool, smooth: bool, out: &str| {
         let mut profile = Profile::k9();
         profile.k9_start_gcode.as_mut().unwrap().enabled = prefix;
         std::fs::write(
@@ -377,9 +372,6 @@ fn cli_k9_start_and_quadratic_travel_coexist_without_changing_draw_commands() {
         } else {
             args.insert(1, "--straight-pen-up");
         }
-        if air {
-            args.insert(1, "--air-run");
-        }
         let result = Command::new(env!("CARGO_BIN_EXE_penplot"))
             .current_dir(dir.path())
             .args(args)
@@ -392,12 +384,11 @@ fn cli_k9_start_and_quadratic_travel_coexist_without_changing_draw_commands() {
         );
         std::fs::read_to_string(dir.path().join(out)).unwrap()
     };
-    let straight = convert(true, false, false, "STRAIGHT.GCODE");
-    let curve = convert(true, true, false, "CURVE.GCODE");
-    let curve_without_start = convert(false, true, false, "BASE.GCODE");
-    let air = convert(true, true, true, "AIR.GCODE");
+    let straight = convert(true, false, "STRAIGHT.GCODE");
+    let curve = convert(true, true, "CURVE.GCODE");
+    let curve_without_start = convert(false, true, "BASE.GCODE");
     let exact = "M203 X100 Y100\nM201 X200 Y200\nM204 P100 T200\n";
-    for output in [&straight, &curve, &air] {
+    for output in [&straight, &curve] {
         assert_eq!(output.matches(exact).count(), 1);
         assert!(output.contains(&format!("{exact}G1 Z")));
     }
@@ -420,8 +411,6 @@ fn cli_k9_start_and_quadratic_travel_coexist_without_changing_draw_commands() {
     assert_eq!(lines(&curve, draw), lines(&straight, draw));
     assert_eq!(lines(&curve, z), lines(&straight, z));
     assert!(lines(&curve, travel).len() > lines(&straight, travel).len());
-    assert_eq!(lines(&curve, travel), lines(&air, travel));
-    assert!(lines(&air, z).iter().all(|l| l.starts_with("G1 Z4.000")));
 }
 
 #[test]
@@ -689,7 +678,7 @@ fn malformed_text_metadata_is_rejected_without_loading_fonts() {
 }
 
 #[test]
-fn k9_cli_exports_wait_then_vertical_lift_before_curved_travel_and_keeps_air_up() {
+fn k9_cli_exports_wait_then_vertical_lift_before_curved_travel() {
     let dir = tempfile::tempdir().unwrap();
     let profile_path = dir.path().join("k9.json");
     let svg_path = dir.path().join("links.svg");
@@ -746,7 +735,6 @@ fn k9_cli_exports_wait_then_vertical_lift_before_curved_travel_and_keeps_air_up(
     };
     let curve = export("curve.gcode", &[]);
     let straight = export("straight.gcode", &["--straight-pen-up"]);
-    let air = export("air.gcode", &["--air-run"]);
     let lift = "G4 P47\nG1 Z3.950 F120.000\n";
     assert!(curve.contains("G21\nG90\n"));
     assert!(
@@ -766,11 +754,6 @@ fn k9_cli_exports_wait_then_vertical_lift_before_curved_travel_and_keeps_air_up(
     );
     assert!(to_next.ends_with("G1 X30.000 Y10.000 F2400.000\n"));
     assert!(straight.contains(&format!("{lift}G1 X30.000 Y10.000 F2400.000\nG1 Z1.450")));
-    assert!(
-        air.lines()
-            .filter(|l| l.starts_with("G1 Z"))
-            .all(|l| l == "G1 Z3.950 F120.000")
-    );
     profile.max_z = 3.9;
     assert!(profile.validate().is_err());
 }
@@ -831,11 +814,40 @@ fn continuous_saved_text_cli_export_roundtrip_and_legacy_mode_agree() {
     };
     assert_eq!(cli("--continuous-text", "connected.gcode"), normal.gcode);
     assert_eq!(cli("--separate-text", "separate.gcode"), separate.gcode);
-    assert_eq!(
-        cli("--air-run", "air.gcode"),
-        penplot::generate_air_run(&planned, &project.profile)
-            .unwrap()
-            .gcode
-    );
     assert_eq!(std::fs::read(&file).unwrap(), serialized);
+}
+
+#[test]
+fn removed_air_run_is_rejected_before_creating_or_changing_any_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("art.svg");
+    std::fs::write(&input, include_bytes!("../examples/alignment-card.svg")).unwrap();
+    let existing = dir.path().join("existing.gcode");
+    std::fs::write(&existing, b"preserve existing file").unwrap();
+    for name in ["new.gcode", "existing.gcode"] {
+        let result = Command::new(env!("CARGO_BIN_EXE_penplot"))
+            .current_dir(dir.path())
+            .args([
+                "convert",
+                "--calibrated",
+                "-o",
+                name,
+                "--colors-dir",
+                "colors",
+                "--air-run",
+            ])
+            .arg(&input)
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("--air-run has been removed"));
+        assert!(!dir.path().join("new.gcode").exists());
+        assert!(!dir.path().join("colors").exists());
+        assert_eq!(std::fs::read(&existing).unwrap(), b"preserve existing file");
+    }
+    let help = Command::new(env!("CARGO_BIN_EXE_penplot"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(!String::from_utf8_lossy(&help.stdout).contains("--air-run"));
 }

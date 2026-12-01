@@ -28,7 +28,7 @@ pub use geometry::{
     plan_with_raster,
 };
 pub use machine::{
-    CurvedTravel, K9StartGcode, MachinePreset, Origin, Output, Profile, generate, generate_air_run,
+    CurvedTravel, K9StartGcode, MachinePreset, Origin, Output, Profile, generate,
     generate_with_travel,
 };
 pub use project::{Project, ProjectLayer};

@@ -481,11 +481,11 @@ mod tests {
         app.add_raster_layer(draft.preview.take().unwrap(), draft.fill);
         assert_eq!(app.layers.len(), 3);
         app.rebuild();
-        let before = penplot::color_jobs(&app.planned, &app.profile, false, false).unwrap();
+        let before = penplot::color_jobs(&app.planned, &app.profile, false).unwrap();
         app.transform_layer(2, PlacementMotion::Scale(Point::new(0., 0.), 1.1))
             .unwrap();
         app.rebuild();
-        let after = penplot::color_jobs(&app.planned, &app.profile, false, false).unwrap();
+        let after = penplot::color_jobs(&app.planned, &app.profile, false).unwrap();
         assert_eq!(before[1].color, after[1].color);
         assert_eq!(before[1].output.gcode, after[1].output.gcode);
         let project = app.as_project();

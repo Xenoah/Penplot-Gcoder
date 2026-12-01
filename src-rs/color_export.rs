@@ -16,7 +16,6 @@ pub struct ColorJob {
 pub fn color_jobs(
     routes: &[Stroke],
     profile: &Profile,
-    air: bool,
     smooth: bool,
 ) -> Result<Vec<ColorJob>, String> {
     if routes.is_empty() {
@@ -36,7 +35,7 @@ pub fn color_jobs(
         .into_iter()
         .enumerate()
         .map(|(i, (color, strokes))| {
-            let output = generate_with_travel(&strokes, profile, air, smooth)?;
+            let output = generate_with_travel(&strokes, profile, smooth)?;
             Ok(ColorJob {
                 color,
                 filename: format!("P{:02}.GCODE", i + 1),
@@ -55,15 +54,9 @@ pub fn save_color_jobs(path: &Path, jobs: &[ColorJob]) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}. Choose a NEW folder name.", path.display()))?;
     let result = (|| {
         let mut guide = String::from(
-            "Penplot-Gcoder | color passes\n\nAll files use the SAME paper coordinates and machine profile.\nKeep the paper fixed and preserve the same XY origin for every pass.\nTest an air run with the pen removed first.\nRun ONE file to completion, then replace the pen while stopped and raised.\nUse the same tip offset and measured contact/clearance Z for every pen.\nDo not reset XY, move the paper, or change Fit/Scale between passes.\nNo automatic tool-change, pause or homing command is inserted.\nUncolored geometry uses black. RGB values describe the suggested pens.\n\nOrder / file / pen RGB\n",
+            "Penplot-Gcoder | color passes\n\nAll files use the SAME paper coordinates and machine profile.\nKeep the paper fixed and preserve the same XY origin for every pass.\nVerify the generated paths and measured setup before running.\nRun ONE file to completion, then replace the pen while stopped and raised.\nUse the same tip offset and measured contact/clearance Z for every pen.\nDo not reset XY, move the paper, or change Fit/Scale between passes.\nNo automatic tool-change, pause or homing command is inserted.\nUncolored geometry uses black. RGB values describe the suggested pens.\n\nOrder / file / pen RGB\n",
         );
-        guide.push_str(
-            if jobs.iter().all(|j| j.output.gcode.starts_with("; AIR RUN")) {
-                "AIR RUN ONLY: pens remain raised.\n"
-            } else {
-                "PLOT: drawing moves lower the pen.\n"
-            },
-        );
+        guide.push_str("PLOT: drawing moves lower the pen.\n");
         for (i, job) in jobs.iter().enumerate() {
             if job.filename != format!("P{:02}.GCODE", i + 1) {
                 return Err("Invalid color pass filename".to_owned());

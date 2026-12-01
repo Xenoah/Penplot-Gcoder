@@ -17,9 +17,7 @@ pub(super) fn tr(japanese: bool, text: &'static str) -> &'static str {
     }
     match text {
         "Layout route preview - no G-code" => "レイアウト経路プレビュー（G-codeなし）",
-        "Exported air-run G-code" => "保存済みエアランG-code",
         "Exported plot G-code" => "保存済み描画G-code",
-        "Generated air-run G-code" => "生成済みエアランG-code",
         "Generated plot G-code" => "生成済み描画G-code",
         "Pause" => "一時停止",
         "Play" => "再生",
@@ -42,7 +40,6 @@ pub(super) fn tr(japanese: bool, text: &'static str) -> &'static str {
             "以前のスナップショットです。現在の編集内容は反映されていません。"
         }
         "Layout route (illustrative)" => "レイアウト経路（模式表示）",
-        "Air run: pen raised" => "エアラン：ペン上げ",
         "Generated plot" => "生成済み描画",
         "Layout only: 1 mm/s animation and 3 mm illustrative lifts. Not machine height or run time. No G-code or export." => {
             "レイアウト専用：1 mm/s・リフト3 mmの模式表示です。実機の高さ・加工時間ではありません。G-codeの生成・出力はできません。"
@@ -173,7 +170,6 @@ fn timeline_bins(simulation: &Simulation, resolution: usize) -> Vec<[f64; 5]> {
 pub(crate) struct ExportInspection {
     pub(crate) path: Option<PathBuf>,
     pub(crate) revision: u64,
-    pub(crate) air_run: bool,
     pub(crate) commands: Arc<Output>,
     pub(crate) layout_only: bool,
     pub(crate) japanese: bool,
@@ -196,17 +192,15 @@ impl ExportInspection {
     pub(crate) fn new(
         path: Option<PathBuf>,
         revision: u64,
-        air_run: bool,
         commands: Arc<Output>,
         profile: &Profile,
     ) -> Self {
-        let simulation = Simulation::from_commands(&commands.gcode, profile, air_run);
+        let simulation = Simulation::from_commands(&commands.gcode, profile);
         let player = Player::new(simulation.duration);
         let command_list = CommandList::new(&commands.gcode);
         Self {
             path,
             revision,
-            air_run,
             commands,
             layout_only: false,
             japanese: false,
@@ -217,7 +211,7 @@ impl ExportInspection {
             view: View::default(),
             isometric: false,
             z_exaggeration: 3.,
-            show_travel: air_run,
+            show_travel: false,
             show_commands: true,
             command_list,
             #[cfg(test)]
@@ -246,9 +240,8 @@ impl ExportInspection {
             travel_mm: distance(Kind::Travel),
             curved_travel: Vec::new(),
             seconds: 0.,
-            air_seconds: 0.,
         });
-        let mut result = Self::new(None, revision, false, empty, profile);
+        let mut result = Self::new(None, revision, empty, profile);
         result.player = Player::new(simulation.duration);
         result.timeline = timeline_bins(&simulation, 2000);
         result.route_paths = route_paths(&simulation);
@@ -262,13 +255,13 @@ impl ExportInspection {
         if self.layout_only {
             return tr(self.japanese, "Layout route preview - no G-code");
         }
-        match (self.path.is_some(), self.air_run) {
-            (true, true) => tr(self.japanese, "Exported air-run G-code"),
-            (true, false) => tr(self.japanese, "Exported plot G-code"),
-            (false, true) => tr(self.japanese, "Generated air-run G-code"),
-            (false, false) => tr(self.japanese, "Generated plot G-code"),
+        if self.path.is_some() {
+            tr(self.japanese, "Exported plot G-code")
+        } else {
+            tr(self.japanese, "Generated plot G-code")
         }
     }
+
     pub(crate) fn pause(&mut self) {
         self.player.playing = false;
     }
@@ -425,8 +418,6 @@ impl ExportInspection {
             "{} · {:.1} {} · {:.1} {} · {} {}",
             if self.layout_only {
                 tr(self.japanese, "Layout route (illustrative)")
-            } else if self.air_run {
-                tr(self.japanese, "Air run: pen raised")
             } else {
                 tr(self.japanese, "Generated plot")
             },
@@ -468,13 +459,11 @@ impl ExportInspection {
             }
         });
         ui.horizontal_wrapped(|ui| {
-            if !self.air_run {
-                ui.checkbox(
-                    &mut self.show_travel,
-                    tr(self.japanese, "Show pen-up moves"),
-                );
-            }
-            if self.show_travel || self.air_run {
+            ui.checkbox(
+                &mut self.show_travel,
+                tr(self.japanese, "Show pen-up moves"),
+            );
+            if self.show_travel {
                 ui.colored_label(TRAVEL, tr(self.japanese, "Orange: pen up"));
             }
             if !self.layout_only {
@@ -601,7 +590,7 @@ impl ExportInspection {
             Stroke::new(1.0f32, Color32::GRAY),
         ));
         let current = self.simulation.current(self.player.time);
-        let show = |kind: Kind| kind != Kind::Travel || self.show_travel || self.air_run;
+        let show = |kind: Kind| kind != Kind::Travel || self.show_travel;
         let draw = |m: &playback::Motion, to: Position, color: Color32, width: f32| {
             if m.kind == Kind::Dwell
                 || (!self.isometric && matches!(m.kind, Kind::Lift | Kind::Lower))
@@ -766,7 +755,7 @@ mod tests {
             layer: "#377DE1".into(),
         };
         let output = Arc::new(penplot::generate(&[path], &p).unwrap());
-        ExportInspection::new(None, 7, false, output, &p)
+        ExportInspection::new(None, 7, output, &p)
     }
     fn frame(
         ctx: &egui::Context,
@@ -952,7 +941,7 @@ mod tests {
             layer: "#377DE1".into(),
         };
         let output = Arc::new(penplot::generate(&[stroke], &profile).unwrap());
-        ExportInspection::new(None, 7, false, output, &profile)
+        ExportInspection::new(None, 7, output, &profile)
     }
 
     fn assert_current_visible(p: &ExportInspection) {
@@ -1098,8 +1087,8 @@ mod tests {
         app.add_mark(vec![Point::new(10., 10.), Point::new(20., 20.)], false)
             .unwrap();
         app.rebuild();
-        app.request_generation(false);
-        let original = app.export_commands(false).unwrap();
+        app.request_generation();
+        let original = app.export_commands().unwrap();
         app.export_inspection.as_mut().unwrap().player.toggle(10.);
         app.switch_workspace(crate::workspace::Workspace::Edit);
         assert!(!app.export_inspection.as_ref().unwrap().player.playing);
@@ -1118,11 +1107,8 @@ mod tests {
             |ctx| app.update_ui(ctx),
         );
         assert!(!output.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.job.text=="3D" || t.galley.job.text=="3D lifts" || t.galley.job.text=="Play")));
-        app.request_generation(false);
-        assert!(!Arc::ptr_eq(
-            &app.export_commands(false).unwrap(),
-            &original
-        ));
+        app.request_generation();
+        assert!(!Arc::ptr_eq(&app.export_commands().unwrap(), &original));
         assert!(!app.export_inspection.as_ref().unwrap().player.playing);
     }
 
@@ -1150,7 +1136,7 @@ mod tests {
             app.rebuild();
             assert!(!app.planned.is_empty());
             assert!(!app.can_generate());
-            assert!(app.generate_commands(false).is_err());
+            assert!(app.generate_commands().is_err());
             let mut p = ExportInspection::from_layout(app.revision, &app.planned, &app.profile);
             assert!(p.layout_only);
             assert!(p.commands.gcode.is_empty());
@@ -1172,14 +1158,14 @@ mod tests {
             let shown = frame(&ctx, &mut p, vec![]);
             assert!(!shown.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.job.text == "Copy entire file" || t.galley.job.text == "Show G-code text")));
             app.export_inspection = Some(p);
-            for air in [false, true] {
-                assert!(app.export_commands(air).is_err());
+            {
+                assert!(app.export_commands().is_err());
             }
             // Even a changed profile cannot turn an illustrative snapshot into an export.
             app.profile = Profile::default();
             app.rebuild();
             assert!(app.can_generate());
-            assert!(app.export_commands(false).is_err());
+            assert!(app.export_commands().is_err());
         }
     }
 
@@ -1204,7 +1190,7 @@ mod tests {
             stroke(vec![Point::new(70., 15.), Point::new(75., 20.)], "#377DE1"),
         ];
         let output = Arc::new(penplot::generate(&paths, &profile).unwrap());
-        let mut p = ExportInspection::new(None, 7, false, output, &profile);
+        let mut p = ExportInspection::new(None, 7, output, &profile);
         assert!(p.simulation.moves.len() > 48_000);
         for path in &p.route_paths {
             for (offset, pair) in path.points.windows(2).enumerate() {
@@ -1245,7 +1231,7 @@ mod tests {
         for _ in 0..4_000 {
             commands.push_str("; INK #000000\nG1 Z2 F600\nG1 X20 Y10 F600\nG4 P100\nG1 Z5 F600\nG1 X10 Y10 F1200\n");
         }
-        let sim = Simulation::from_commands(&commands, &profile, false);
+        let sim = Simulation::from_commands(&commands, &profile);
         assert!(sim.moves.len() > 10_000);
         for resolution in [1, 17, 2000] {
             let bins = timeline_bins(&sim, resolution);
@@ -1263,7 +1249,7 @@ mod tests {
                 );
             }
             let orange =
-                Simulation::from_commands(&commands.replace("#000000", "#D16814"), &profile, false);
+                Simulation::from_commands(&commands.replace("#000000", "#D16814"), &profile);
             assert_eq!(bins, timeline_bins(&orange, resolution));
         }
         assert_ne!(Kind::Draw.timeline_color(), Color32::BLACK);
@@ -1342,8 +1328,8 @@ mod tests {
         app.add_mark(vec![Point::new(10., 10.), Point::new(20., 20.)], false)
             .unwrap();
         app.rebuild();
-        app.request_generation(false);
-        let output = app.export_commands(false).unwrap();
+        app.request_generation();
+        let output = app.export_commands().unwrap();
         let expected = output.gcode.clone();
         let p = app.export_inspection.as_mut().unwrap();
         p.player.time = p.simulation.duration * 0.4;
@@ -1358,7 +1344,7 @@ mod tests {
         p.show_commands = false;
         p.command_list.follow = false;
         let saved = PathBuf::from("verified-export.GCODE");
-        app.open_gcode_snapshot(Some(saved.clone()), false, output.clone());
+        app.open_gcode_snapshot(Some(saved.clone()), output.clone());
         let p = app.export_inspection.as_ref().unwrap();
         assert_eq!(p.path, Some(saved));
         assert_eq!(p.player.time, time);
@@ -1370,8 +1356,8 @@ mod tests {
         assert!(!p.show_commands && !p.command_list.follow);
         assert_eq!(p.z_exaggeration, 9.);
         assert!(Arc::ptr_eq(&p.commands, &output));
-        assert_eq!(app.export_commands(false).unwrap().gcode, expected);
-        app.request_generation(false);
+        assert_eq!(app.export_commands().unwrap().gcode, expected);
+        app.request_generation();
         let p = app.export_inspection.as_ref().unwrap();
         assert_eq!(p.path, None);
         assert_eq!(p.view.zoom, 1.);
@@ -1451,7 +1437,7 @@ mod tests {
         )
         .unwrap();
         output.gcode.push_str("G91\n");
-        let mut p = ExportInspection::new(None, 7, false, Arc::new(output), &Profile::default());
+        let mut p = ExportInspection::new(None, 7, Arc::new(output), &Profile::default());
         let ctx = egui::Context::default();
         let shown = frame(&ctx, &mut p, vec![]);
         assert!(shown.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.job.text.starts_with("Unsupported G-code:"))));

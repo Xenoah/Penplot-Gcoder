@@ -1,6 +1,4 @@
-use penplot::{
-    MachinePreset, Point, Profile, Stroke, generate, generate_air_run, generate_with_travel,
-};
+use penplot::{MachinePreset, Point, Profile, Stroke, generate, generate_with_travel};
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -30,7 +28,7 @@ fn named_presets_round_trip_and_default_heights_are_not_commandable() {
         assert!(warnings.is_empty());
         assert_eq!(p, reloaded);
         assert!(generate(&paths(), &reloaded).is_err());
-        assert!(generate_air_run(&paths(), &reloaded).is_err());
+        assert!(generate(&paths(), &reloaded).is_err());
     }
     let k9 = Profile::k9();
     assert!(
@@ -50,11 +48,7 @@ fn bambu_export_gate_survives_profile_renaming_and_valid_abs_z_values() {
     p.name = "Renamed custom-looking file".into();
     assert!(p.validate().is_ok());
     assert!(generate(&paths(), &p).unwrap_err().contains("layout-only"));
-    assert!(
-        generate_air_run(&paths(), &p)
-            .unwrap_err()
-            .contains("layout-only")
-    );
+    assert!(generate(&paths(), &p).unwrap_err().contains("layout-only"));
     p.bed_y = 256.1;
     assert!(p.check_layout(&paths()).unwrap_err().contains("nominal"));
 }
@@ -85,18 +79,11 @@ fn legacy_aries_keeps_absolute_targets_and_no_startup_or_dwell() {
         line.split_ascii_whitespace().next(),
         Some("G21" | "G90" | "G1")
     )));
-    let run = generate_air_run(&paths(), &p).unwrap();
-    assert!(!run.gcode.contains("Z2.500"));
-    assert!(run.gcode.ends_with("G1 Z6.500 F120.000\n"));
     p.touchdown_delay = 1;
     assert!(generate(&paths(), &p).unwrap_err().contains("G4"));
     p.touchdown_delay = 0;
     p.pen_up_z = 2.0001;
-    assert!(
-        generate_air_run(&paths(), &p)
-            .unwrap_err()
-            .contains("resolution")
-    );
+    assert!(generate(&paths(), &p).unwrap_err().contains("resolution"));
 }
 
 #[test]
@@ -125,7 +112,6 @@ fn cli_creates_presets_and_does_not_write_unapproved_machine_files() {
             "--profile",
             profile,
             "--calibrated",
-            "--air-run",
             "--fit",
             "5",
             "-o",
@@ -149,17 +135,16 @@ fn cli_creates_presets_and_does_not_write_unapproved_machine_files() {
         "--profile",
         "measured.json",
         "--calibrated",
-        "--air-run",
         "--fit",
         "95",
         "-o",
-        "airrun.gcode",
+        "plot.gcode",
         art,
     ]);
     assert!(made.status.success(), "{made:?}");
-    let gcode = fs::read_to_string(work.join("airrun.gcode")).unwrap();
+    let gcode = fs::read_to_string(work.join("plot.gcode")).unwrap();
     assert!(gcode.contains("Z8.000"));
-    assert!(!gcode.contains("Z3.000"));
+    assert!(gcode.contains("Z3.000"));
 }
 
 #[test]
@@ -174,9 +159,9 @@ fn smooth_travel_does_not_bypass_preset_export_z_or_dwell_limits() {
     p1s.pen_down_z = 2.;
     p1s.pen_up_z = 6.;
     p1s.check_layout(&strokes).unwrap();
-    for air in [false, true] {
+    {
         assert!(
-            generate_with_travel(&strokes, &p1s, air, true)
+            generate_with_travel(&strokes, &p1s, true)
                 .unwrap_err()
                 .contains("layout-only")
         );
@@ -185,23 +170,15 @@ fn smooth_travel_does_not_bypass_preset_export_z_or_dwell_limits() {
     aries.pen_down_z = 2.;
     aries.pen_up_z = 6.;
     aries.offset_z = 0.5;
-    let plot = generate_with_travel(&strokes, &aries, false, true).unwrap();
-    let dry = generate_with_travel(&strokes, &aries, true, true).unwrap();
+    let plot = generate_with_travel(&strokes, &aries, true).unwrap();
     assert_eq!(plot.curved_travel.len(), 1);
-    assert_eq!(
-        plot.curved_travel[0].paper_points,
-        dry.curved_travel[0].paper_points
-    );
+
     assert!(!plot.gcode.lines().any(|line| line.starts_with("G4")));
-    assert!(
-        dry.gcode
-            .lines()
-            .filter(|line| line.starts_with("G1 Z"))
-            .all(|line| line.starts_with("G1 Z6.500 "))
-    );
+    assert!(plot.gcode.contains("G1 Z2.500"));
+    assert!(plot.gcode.contains("G1 Z6.500"));
     aries.liftup_delay = 1;
     assert!(
-        generate_with_travel(&strokes, &aries, false, true)
+        generate_with_travel(&strokes, &aries, true)
             .unwrap_err()
             .contains("G4")
     );

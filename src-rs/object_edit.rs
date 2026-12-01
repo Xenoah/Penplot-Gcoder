@@ -885,7 +885,7 @@ mod tests {
             });
         }
         app.rebuild();
-        let original = penplot::color_jobs(&app.planned, &app.profile, false, false).unwrap();
+        let original = penplot::color_jobs(&app.planned, &app.profile, false).unwrap();
         app.set_layer_visibility(0, false);
         app.set_layer_visibility(1, false);
         let saved = app.as_project().to_json().unwrap();
@@ -895,7 +895,7 @@ mod tests {
             app.set_layer_visibility(i, true);
             app.invalidate();
             app.rebuild();
-            let pass = penplot::color_jobs(&app.planned, &app.profile, false, false).unwrap();
+            let pass = penplot::color_jobs(&app.planned, &app.profile, false).unwrap();
             assert_eq!(pass.len(), 1);
             let expected = original.iter().find(|j| j.color == pass[0].color).unwrap();
             assert_eq!(expected.output.gcode, pass[0].output.gcode);
@@ -905,7 +905,7 @@ mod tests {
         app.set_layer_visibility(1, true);
         app.invalidate();
         app.rebuild();
-        let restored = penplot::color_jobs(&app.planned, &app.profile, false, false).unwrap();
+        let restored = penplot::color_jobs(&app.planned, &app.profile, false).unwrap();
         for (a, b) in original.iter().zip(restored) {
             assert_eq!(a.output.gcode, b.output.gcode);
         }
@@ -926,7 +926,7 @@ mod tests {
         app.selected = Some(Selection::Layer(1));
         app.invalidate();
         app.rebuild();
-        let initial_commands = app.generate_commands(false).unwrap().gcode.clone();
+        let initial_commands = app.generate_commands().unwrap().gcode.clone();
         let fixed = app.planned[1].points.clone();
         let ctx = egui::Context::default();
         let panel = |app: &mut Studio, events| {
@@ -966,7 +966,7 @@ mod tests {
         assert_eq!(app.planned.len(), 1);
         assert_eq!(app.planned[0].points, fixed);
         assert!(
-            !app.generate_commands(false)
+            !app.generate_commands()
                 .unwrap()
                 .gcode
                 .contains("X20.000 Y20.000")
@@ -975,10 +975,7 @@ mod tests {
         panel(&mut app, vec![mouse(false)]);
         assert!(app.layers[0].visible);
         app.rebuild();
-        assert_eq!(
-            app.generate_commands(false).unwrap().gcode,
-            initial_commands
-        );
+        assert_eq!(app.generate_commands().unwrap().gcode, initial_commands);
     }
 
     #[test]
@@ -1147,7 +1144,7 @@ mod tests {
         assert!(!app.can_generate());
         app.rebuild();
         assert!(app.output.is_none());
-        assert!(penplot::generate_air_run(&app.planned, &app.profile).is_err());
+        assert!(penplot::generate(&app.planned, &app.profile).is_err());
         app.undo();
         app.rebuild();
         assert_eq!(app.layers[0].strokes.len(), 2);

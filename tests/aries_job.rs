@@ -1,5 +1,5 @@
 use penplot::{
-    MachinePreset, Origin, Point, Profile, Project, Stroke, color_jobs, generate, generate_air_run,
+    MachinePreset, Origin, Point, Profile, Project, Stroke, color_jobs, generate,
     generate_with_travel,
 };
 
@@ -89,13 +89,13 @@ fn preview_boundary_does_not_accept_injected_or_altered_setup() {
     }
 }
 #[test]
-fn air_run_and_color_passes_keep_the_same_paper_frame_and_enclose_every_curved_move() {
+fn combined_and_color_passes_keep_the_same_paper_frame_and_enclose_every_curved_move() {
     let p = profile();
     let paths = routes();
-    let combined = generate_with_travel(&paths, &p, false, true).unwrap();
-    let air = generate_air_run(&paths, &p).unwrap();
-    assert!(!air.gcode.contains("G1 Z12.000"));
-    for pass in color_jobs(&paths, &p, false, true).unwrap() {
+    let combined = generate_with_travel(&paths, &p, true).unwrap();
+    assert!(combined.gcode.contains("G1 Z12.000"));
+    for pass in color_jobs(&paths, &p, true).unwrap() {
+        assert!(pass.output.gcode.contains("G1 Z12.000"));
         for line in pass.output.gcode.lines().filter(|l| l.starts_with("G1 X")) {
             assert!(combined.gcode.lines().any(|all| all == line));
         }
@@ -155,7 +155,7 @@ fn dialect_cannot_be_applied_to_other_machines_or_bypass_unmeasured_z() {
     let mut p = Profile::for_machine(MachinePreset::VoxelabAries);
     assert!(generate(&routes(), &p).is_err());
     p.aries_job.as_mut().unwrap().home_before_run = true;
-    assert!(generate_air_run(&routes(), &p).is_err());
+    assert!(generate(&routes(), &p).is_err());
     p = profile();
     p.origin = Origin::LeftBottom;
     assert!(p.validate().is_err());

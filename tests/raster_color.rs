@@ -161,7 +161,7 @@ fn color_pass_actual_commands_match_whole_job_after_save_reload_and_reorder() {
         &generate(&whole, &p.profile).unwrap().gcode,
         p.profile.clearance_z(),
     );
-    let jobs = color_jobs(&whole, &p.profile, false, true).unwrap();
+    let jobs = color_jobs(&whole, &p.profile, true).unwrap();
     let union = jobs
         .iter()
         .flat_map(|j| drawn(&j.output.gcode, p.profile.clearance_z()))
@@ -191,7 +191,7 @@ fn color_pass_actual_commands_match_whole_job_after_save_reload_and_reorder() {
     }
     let mut reversed = loaded;
     reversed.layers.reverse();
-    let reverse = color_jobs(&routes(&reversed), &p.profile, false, true).unwrap();
+    let reverse = color_jobs(&routes(&reversed), &p.profile, true).unwrap();
     for (a, b) in jobs.iter().zip(reverse) {
         assert_eq!(a.color, b.color);
         assert_eq!(a.output.gcode, b.output.gcode);
@@ -218,7 +218,7 @@ fn cli_color_folder_matches_saved_gui_pipeline_and_never_overwrites() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
-    let expected = color_jobs(&routes(&p), &p.profile, false, false).unwrap();
+    let expected = color_jobs(&routes(&p), &p.profile, false).unwrap();
     for j in expected {
         assert_eq!(
             std::fs::read_to_string(out.join(j.filename)).unwrap(),

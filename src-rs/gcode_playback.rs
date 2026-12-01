@@ -100,7 +100,7 @@ pub(crate) struct Simulation {
     pub unsupported_line: Option<usize>,
 }
 impl Simulation {
-    pub fn from_commands(gcode: &str, profile: &Profile, air_run: bool) -> Self {
+    pub fn from_commands(gcode: &str, profile: &Profile) -> Self {
         let bed = Point::new(profile.bed_x, profile.bed_y);
         let mut offset = Point::new(-profile.offset_x, -profile.offset_y);
         if profile.origin == Origin::Center {
@@ -208,7 +208,7 @@ impl Simulation {
                 Kind::Dwell
             } else if next_z.is_some() {
                 if dz < 0. { Kind::Lower } else { Kind::Lift }
-            } else if air_run || to.z >= up {
+            } else if to.z >= up {
                 Kind::Travel
             } else {
                 Kind::Draw
@@ -227,7 +227,7 @@ impl Simulation {
                     result.up_count += 1;
                 }
             }
-            // No-op Z commands in air-run files do not create fake lifts.
+            // No-op Z commands do not create fake lifts.
             if seconds <= 0. {
                 continue;
             }
@@ -413,7 +413,7 @@ mod tests {
     #[test]
     fn emitted_commands_drive_xyz_feed_dwell_and_source_line() {
         let gcode = "; initial position unknown\nG21\nG90\nG1 Z5.000 F120.000\nG1 X10.000 Y20.000 F1200.000\nG1 Z2.000 F120.000\nG4 P200\nG1 X20.000 Y20.000 F600.000\nG4 P300\nG1 Z5.000 F120.000\nG1 X30.000 Y20.000 F1200.000\n";
-        let s = Simulation::from_commands(gcode, &Profile::default(), false);
+        let s = Simulation::from_commands(gcode, &Profile::default());
         assert_eq!(
             s.moves.iter().map(|m| m.kind).collect::<Vec<_>>(),
             [
@@ -443,7 +443,7 @@ mod tests {
     }
 
     #[test]
-    fn generated_center_offsets_colors_curves_and_air_run_match_commands() {
+    fn generated_center_offsets_colors_and_curves_match_commands() {
         let mut profile = Profile::default();
         profile.origin = Origin::Center;
         profile.offset_x = 0.25;
@@ -456,10 +456,8 @@ mod tests {
             stroke(&[(30., 10.), (35., 5.)], "#DC4848"),
             stroke(&[(40., 5.), (45., 10.)], "#377DE1"),
         ];
-        let plot = penplot::generate_with_travel(&paths, &profile, false, true).unwrap();
-        let air = penplot::generate_with_travel(&paths, &profile, true, true).unwrap();
-        let s = Simulation::from_commands(&plot.gcode, &profile, false);
-        let a = Simulation::from_commands(&air.gcode, &profile, true);
+        let plot = penplot::generate_with_travel(&paths, &profile, true).unwrap();
+        let s = Simulation::from_commands(&plot.gcode, &profile);
         assert_eq!(
             s.moves
                 .iter()
@@ -482,20 +480,6 @@ mod tests {
             5.123,
         );
         assert_eq!(s.down_count, 3);
-        assert_eq!(a.down_count, 0);
-        assert!(
-            !a.moves
-                .iter()
-                .any(|m| matches!(m.kind, Kind::Lift | Kind::Lower | Kind::Draw))
-        );
-        let xy = |s: &Simulation| {
-            s.moves
-                .iter()
-                .filter(|m| matches!(m.kind, Kind::Draw | Kind::Travel))
-                .map(|m| ((m.from.x, m.from.y), (m.to.x, m.to.y)))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(xy(&s), xy(&a));
         for p in &plot.curved_travel[0].paper_points {
             assert!(
                 s.moves.iter().any(|m| m.kind == Kind::Travel
@@ -507,7 +491,6 @@ mod tests {
             );
         }
         assert!((s.duration - plot.seconds).abs() < 0.001);
-        assert!((a.duration - air.seconds).abs() < 0.001);
         for m in &s.moves {
             assert_eq!(
                 &plot.gcode[m.source.clone()],
@@ -522,7 +505,7 @@ mod tests {
         for i in 1..=30001 {
             g.push_str(&format!("G1 X{} Y0 F600\n", i as f64 / 1000.));
         }
-        let s = Simulation::from_commands(&g, &Profile::default(), false);
+        let s = Simulation::from_commands(&g, &Profile::default());
         assert_eq!(s.down_count, 30001);
         assert_eq!(s.moves.len(), 30002);
         let m = &s.moves[25000];
@@ -558,7 +541,7 @@ mod tests {
     fn single_axis_moves_dwell_seconds_and_unicode_comments_are_safe() {
         let gcode =
             "G21\nG90\nG1 Z2 F60\nG1 X10\nG1 Y20\nG1 X12; note\nG1 Y23\nG4 S0.5\n; 画像\nG4 P250\n";
-        let s = Simulation::from_commands(gcode, &Profile::default(), false);
+        let s = Simulation::from_commands(gcode, &Profile::default());
         assert_eq!(s.unsupported_line, None);
         assert_eq!(s.down_count, 2);
         near(s.duration, 5.75);
@@ -588,7 +571,7 @@ mod tests {
             "G4 S-1",
         ] {
             let text = format!("{prefix}{bad}\nG1 X30 Y10\n");
-            let s = Simulation::from_commands(&text, &Profile::default(), false);
+            let s = Simulation::from_commands(&text, &Profile::default());
             assert_eq!(s.unsupported_line, Some(4), "{bad}");
             assert!(s.moves.is_empty());
             assert!(s.position(0.).is_none());
@@ -635,19 +618,12 @@ mod tests {
             closed: false,
             filled: false,
         }];
-        for air in [false, true] {
-            let output = penplot::generate_with_travel(&strokes, &p, air, false).unwrap();
-            let s = Simulation::from_commands(&output.gcode, &p, air);
+        {
+            let output = penplot::generate_with_travel(&strokes, &p, false).unwrap();
+            let s = Simulation::from_commands(&output.gcode, &p);
             assert_eq!(s.unsupported_line, None);
-            near(
-                s.duration,
-                if air {
-                    output.air_seconds
-                } else {
-                    output.seconds
-                },
-            );
-            assert_eq!(s.down_count, usize::from(!air));
+            near(s.duration, output.seconds);
+            assert_eq!(s.down_count, 1);
             for m in &s.moves {
                 assert_eq!(
                     &output.gcode[m.source.clone()],

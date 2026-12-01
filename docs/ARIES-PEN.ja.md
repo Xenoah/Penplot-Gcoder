@@ -1,4 +1,4 @@
-# Voxelab Ariesをペンプロッタにする（v0.18.0）
+# Voxelab Ariesをペンプロッタにする（v0.18.1）
 
 提供されたVoxelMaker／FlashPrint系G-codeを機種形式の参考にした**試験的な対応**です。提供ファイルのモデル形状や印刷経路は配布物に含めません。3Dプリントの180層を紙へ重ね描きする変換でもありません。Penplot-Gcoderで編集した線画・文字・塗りを、Aries向けの新しいファイルにします。
 
@@ -9,8 +9,8 @@
 3. **FlashPrint形式の冷間ペンジョブ** が有効であることを確認します。紙の左下を(0,0)とするEdit配置は従来どおり。200 mmベッドなら紙の中央(100,100)が機械のX0 Y0です。ペンとノズルの位置差はCommand offset X/Yへ設定します。
 4. **開始時に原点復帰する** は既定で無効です。無効時は本体側でHOMEと保存済みオフセットの適用を済ませてから実行します。有効時は `G28 → M132 → 指定Z → G161 XY` を出力します。**XY原点復帰前のZ** は初期値50 mmですが、接触Zとは別です。取り付け部を含む原点復帰経路を確認し、Clearance Z以上・Maximum Z以下に設定してください。
 5. **終了時にZ・XYを退避する** も既定で無効です。有効時だけ `G162 Z → G28 XY → M132` を出力します。無効時は最後の位置でペンを上げて終了します。モーターを解除するM18は出力しません。
-6. 最初は小さな図形を中央へ置き、ペンを外した **Air run** で確認します。**G-codeを生成 → G-code Preview → G-codeを書き出す…** の順に進み、`.gcode` を保存します。本体へ自動送信はしません。
-7. 本体側でファイル認識、冷間の開始・終了、座標方向と退避を確認してから、Air runを外して描画用ファイルを再生成します。添付された印刷用ファイルをそのままペン付きで実行するものではありません。
+6. 最初は小さな図形を中央へ置きます。**G-codeを生成 → G-code Preview → G-codeを書き出す…** の順に進み、`.gcode` を保存します。本体へ自動送信はしません。
+7. 出力ファイルは描画Zまで下がる通常描画です。初回はペンを外して本体側のファイル認識、冷間の開始・終了、座標方向と退避を確認します。添付された印刷用ファイルをそのままペン付きで実行するものではありません。
 
 ## 出力する内容
 
@@ -35,7 +35,7 @@ penplot check --profile aries.json --fit 95 examples/alignment-card.svg
 JSONで実測した `pen_down_z` / `pen_up_z` / 必要な補正を設定した後:
 
 ```text
-penplot convert --profile aries.json --calibrated --air-run --fit 95 -o aries-airrun.gcode examples/alignment-card.svg
+penplot convert --profile aries.json --calibrated --fit 95 -o aries-plot.gcode examples/alignment-card.svg
 ```
 
 `aries_job.home_before_run` / `aries_job.park_after_run` が開始／終了の機種動作、`aries_job.home_clearance_z` がXY原点復帰前のZです。同梱 `examples/aries-pen-profile.json` は未校正なので、そのままでは出力できません。

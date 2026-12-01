@@ -2,6 +2,16 @@
 
 SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
+## v0.18.1: AirRunを廃止、通常描画に統一
+
+AirRunの切り替え、専用G-code、空走専用の時間表示を削除しました。**Generate → Preview → Export** で、常に設定した描画Zを使うファイルを生成します。色別出力も同じです。旧CLIの `--air-run` は廃止のエラーで停止し、ファイルを作りません。保存済みの図形・機械設定は保持し、再読込後はGenerateから始めます。
+
+[Windows x64 ZIP v0.18.1](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.18.1/Penplot-Gcoder-v0.18.1-Windows-x64.zip) | [操作ガイド](docs/WORKSPACE.ja.md) | [Aries操作ガイド](docs/ARIES-PEN.ja.md) | [Release notes](docs/releases/v0.18.1.md)
+
+新版のネイティブ画面は未撮影です。下は **v0.17.10のLinux実画面（旧版・参考）** で、現在のUIとはAirRun表示が異なります。実機運転は未検証です。
+
+![旧版参考: v0.17.10 Linux G-code Preview](docs/screenshots/studio-v0.17.10-linux-2d.png)
+
 ## v0.18.0: Voxelab Ariesの冷間ペンジョブ
 
 VoxelMaker／FlashPrint系の提供サンプルをもとに、中心XY原点とペン用の開始・終了処理を追加しました。加熱・押出・温度待ちは出力せず、ペンの描画Zと退避Zを使います。開始原点復帰と終了退避は個別設定で、既定は無効です。旧プロジェクトの出力形式は保持します。
@@ -207,7 +217,7 @@ OTF／TTF のベクトル輪郭から中心経路を計算し、文字の階段�
 
 **ペン幅より細い部分の除外**を追加しました。画像取り込みでは **Ignore image details thinner than pen** をオンにしてペン幅を指定。塗りはペン幅を考慮して外周・穴から経路を離し、ペンが収まらない細い領域を省きます。
 
-出力は **1. Generate G-code → 2. Preview → 3. Export** の順です。編集・機械設定・Air runを変更したら再生成が必要です。Exportはプレビュー中の生成済みコマンドをそのまま保存します。[使い方と制限](docs/PEN-WIDTH.ja.md) / [v0.12.0 変更内容](docs/releases/v0.12.0.md)
+出力は **1. Generate G-code → 2. Preview → 3. Export** の順です。編集・機械設定を変更したら再生成が必要です。Exportはプレビュー中の生成済みコマンドをそのまま保存します。[使い方と制限](docs/PEN-WIDTH.ja.md) / [v0.12.0 変更内容](docs/releases/v0.12.0.md)
 
 ![v0.12.0の実画面：ペン幅を考慮した塗り](docs/screenshots/studio-v0.12.0-pen-width.png)
 
@@ -238,7 +248,7 @@ OTF／TTF のベクトル輪郭から中心経路を計算し、文字の階段�
 1. Windows x64 ビルドの `penplot-studio.exe` を起動。ソースからは下記 `cargo run`。同梱の `examples/alignment-card.svg` を画面にドロップする。
 2. 2D の **Move / Scale** では、レイヤーを選んで枠内をドラッグすると移動、角をドラッグすると縦横比を保って拡大・縮小。**Rotate** の丸いハンドルも選択レイヤーだけに作用する。Shift で移動を軸に固定・回転を 15° 刻みにし、Esc で操作を取り消せる。**Edit** の左側で選択レイヤーの幅・高さ・位置を数値で調整できる。**Edit** の右側の **Slice settings → Paths & fill → PATH PLANNING** で輪郭だけ／平行ハッチ／クロスハッチを比較する。実線が描画。ペン上げ移動の破線は下部の Show travel で表示する（初期状態は非表示）。3Dと再生は生成後の **G-code Preview** に集約した。
 3. 外枠は原寸 40 × 24 mm。**Fit to usable bed** は全表示レイヤーをまとめて拡縮する操作なので、原寸で使うなら押さない。
-4. ファイルを実機で使う段階で、**Edit → Slice settings → Printer & preset settings → MACHINE PROFILE** に接触・退避 Z、送り、実際の可動範囲と取付補正を入力する。先に **Air run** をオンにして **Generate G-code → Preview → Export G-code** で全経路ペン上げの空走ファイルを出力する。[K9 の実測・手動 HOME・初回テスト](docs/K9.md) / [P1S・Aries の機種プリセットと絶対 Z](docs/MACHINE-PRESETS.md)
+4. ファイルを実機で使う段階で、**Edit → Slice settings → Printer & preset settings → MACHINE PROFILE** に接触・退避 Z、送り、実際の可動範囲と取付補正を入力する。**Generate G-code → Preview → Export G-code** で描画用ファイルを出力する。[K9 の実測・手動 HOME・初回テスト](docs/K9.md) / [P1S・Aries の機種プリセットと絶対 Z](docs/MACHINE-PRESETS.md)
 
 生成後は **G-code Preview** で2D / 3Dを切り替え、Playで動きを確認できます。下部の秒数と色付きタイムラインでシークし、現在のG-code行と位置を確認してください。Z exaggerationは1〜12倍の表示倍率です。初期移動・加減速・ファームウェアの処理時間は含みません。
 
@@ -318,7 +328,6 @@ penplot profile-init measured.json --k9
 # ここで measured.json を実機の測定値に合わせる
 
 # 手動で HOME し、可動域・Z・オフセットを実測した後のみ
-penplot convert --profile measured.json --calibrated --air-run --x 5 --y 5 -o AIRRUN.GCODE examples/alignment-card.svg
 penplot convert --profile measured.json --calibrated --x 5 --y 5 -o PLOT.GCODE examples/alignment-card.svg
 
 # DXF 回転＋余白、SVG クロスハッチ等を実機なしで比較
@@ -327,7 +336,7 @@ penplot check --hatch cross --spacing 1 --angle 45 --optimize examples/alignment
 
 # Studio で保存した編集結果を、同じ設定・可視レイヤーで変換
 penplot check my-job.penplot
-penplot convert --calibrated --air-run -o JOBAIR.GCODE my-job.penplot
+penplot convert --calibrated -o JOB.GCODE my-job.penplot
 penplot --help
 ```
 

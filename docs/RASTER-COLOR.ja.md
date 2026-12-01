@@ -31,9 +31,9 @@
 ## 単ペン機で色を分けて描く
 
 1. 全色を表示して位置とサイズを調整します。色を隠しても他色の紙座標は変わりません。全非表示を挟んで表示し直す場合も同じです。
-2. **Air run** をオンにして **1. Generate G-code → 2. Preview → Export colors…**。新しいフォルダー名を指定します。既存フォルダーへの上書きはしません。
+2. 生成後に **1. Generate G-code → 2. Preview → Export colors…**。新しいフォルダー名を指定します。既存フォルダーへの上書きはしません。
 3. `P01.GCODE` などの色別ファイルと `PENS.txt` ができます。ファイル名は短いASCII名、一覧に色・順序と交換方法を記載します。元の全色配置を決めた**後に**分割するため、各色を個別に中央揃えしません。
-4. 実測済みの機械設定とペンを外した空走で確認後、通常描画を別フォルダーへ出力します。一つのファイルの実行完了後、ペンが上がって停止した状態で交換します。紙と XY 原点を固定し、ペン先位置・接触 Z・退避 Z をそろえてください。
+4. 色別ファイルも描画Zまで下がる通常描画です。実測済みの機械設定とPreviewを確認します。一つのファイルの実行完了後、ペンが上がって停止した状態で交換します。紙と XY 原点を固定し、ペン先位置・接触 Z・退避 Z をそろえてください。
 
 交換用 M0/M6/T 指令や自動 HOME は追加しません。G-code 内の `; INK #RRGGBB` はプレビュー用コメントで、ペン交換を実行しません。通常の **3. Export** は全色を1本のペンで連続して描くファイルです。複数色には **Export colors** を使ってください。K9 の既存の開始設定・速度・待機・垂直リフト・空走曲線は、各色にもそのまま適用します。
 
@@ -43,7 +43,7 @@
 penplot check --raster clean --ink-contrast 12 --speckle 3 examples/clean-scan.png
 penplot check --raster color --palette 3 --dpi 25.4 --spacing 0.5 examples/color-card.png
 # measured.json は実機の値に編集済みであること
-penplot convert --profile measured.json --calibrated --air-run --raster color --palette 3 --fit 5 --spacing 0.5 --colors-dir AIR-COLORS examples/color-card.png
+penplot convert --profile measured.json --calibrated --raster color --palette 3 --fit 5 --spacing 0.5 --colors-dir PLOT-COLORS examples/color-card.png
 penplot convert --calibrated --colors-dir PLOT-COLORS saved.penplot
 # GUI をファイル指定で起動（ネイティブファイル選択ダイアログなしでも取り込み可）
 penplot-studio examples/color-card.png

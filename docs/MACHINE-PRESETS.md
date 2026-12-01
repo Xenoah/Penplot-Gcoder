@@ -15,7 +15,7 @@ Studio の **Edit → Printer & preset settings → MACHINE PROFILE → Load a m
 - **Draw Z（描画 Z）** / JSON の `pen_down_z`: ペン先が紙に軽く触れる位置。単位は mm、基準は原点復帰後の機械が使う絶対座標の Z=0。
 - **Clearance Z（退避 Z）** / `pen_up_z`: 紙面・固定具と干渉しない移動高さ。**同じ Z=0 からの絶対位置**であり、描画 Z からの持ち上げ量ではありません。Z が大きいほど紙面から離れる構成のみ対応。
 - **Common Z offset（共通 Z 補正）** / `offset_z`: 両方に加算されます。すでに実際の指令値を入力するなら 0 mm のままにしてください。たとえば設定上の描画 Z=2.0 mm、退避 Z=6.0 mm、補正=+0.5 mm なら、指令は Z2.500 と Z6.500（差は 4.0 mm）。数字は計算例であり機種の推奨値ではありません。
-- 0.001 mm への丸め後も退避は描画より高く、両方とも 0〜Maximum Z の範囲内に設定します。Air run は描画 Z への指令を出しませんが、**最初の退避 Z への移動が安全とは保証しません**。
+- 0.001 mm への丸め後も退避は描画より高く、両方とも 0〜Maximum Z の範囲内に設定します。**最初の退避 Z への移動が安全とは保証しません**。
 
 ## Voxelab Aries
 
@@ -34,7 +34,7 @@ penplot check --profile p1s.json example.svg
 penplot check --profile aries.json example.svg
 ```
 
-`profile-init` は出発点となる JSON を生成します。P1S、および Z が未設定の Aries での `check` は XY のレイアウト確認のみ。Aries の `convert` には実測設定、`--calibrated`、出力先が必要です。P1S は `--calibrated` や `--air-run` をつけてもファイルを書き出しません。
+`profile-init` は出発点となる JSON を生成します。P1S、および Z が未設定の Aries での `check` は XY のレイアウト確認のみ。Aries の `convert` には実測設定、`--calibrated`、出力先が必要です。P1S は `--calibrated` をつけてもファイルを書き出しません。
 
 ---
 
