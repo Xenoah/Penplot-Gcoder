@@ -2,6 +2,16 @@
 
 SVG・DXF・画像を読み込み、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
+## v0.18.1: AirRunを廃止、通常描画に統一
+
+AirRunの切り替え、専用G-code、空走専用の時間表示を削除しました。**Generate → Preview → Export** で、常に設定した描画Zを使うファイルを生成します。色別出力も同じです。旧CLIの `--air-run` は廃止のエラーで停止し、ファイルを作りません。保存済みの図形・機械設定は保持し、再読込後はGenerateから始めます。
+
+[Windows x64 ZIP v0.18.1](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.18.1/Penplot-Gcoder-v0.18.1-Windows-x64.zip) | [操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/1f082993fc10214152b9510b78401f6435bbf3a2/docs/WORKSPACE.ja.md) | [Aries操作ガイド](https://github.com/Xenoah/Penplot-Gcoder/blob/1f082993fc10214152b9510b78401f6435bbf3a2/docs/ARIES-PEN.ja.md) | [Release notes](https://github.com/Xenoah/Penplot-Gcoder/blob/1f082993fc10214152b9510b78401f6435bbf3a2/docs/releases/v0.18.1.md)
+
+新版のネイティブ画面は未撮影です。下は **v0.17.10のLinux実画面（旧版・参考）** で、現在のUIとはAirRun表示が異なります。実機運転は未検証です。
+
+![旧版参考: v0.17.10 Linux G-code Preview](https://raw.githubusercontent.com/Xenoah/Penplot-Gcoder/1f082993fc10214152b9510b78401f6435bbf3a2/docs/screenshots/studio-v0.17.10-linux-2d.png)
+
 ## v0.18.0: Voxelab Ariesの冷間ペンジョブ
 
 VoxelMaker／FlashPrint系の提供サンプルをもとに、中心XY原点とペン用の開始・終了処理を追加しました。加熱・押出・温度待ちは出力せず、ペンの描画Zと退避Zを使います。開始原点復帰と終了退避は個別設定で、既定は無効です。旧プロジェクトの出力形式は保持します。
@@ -156,7 +166,7 @@ P1S／Z未設定のAriesでも **Preview layout route** で経路順とペン上
 
 取り込み完了後はEditへ移動。右側は **Layers / Slice settings** を切り替え、右上にはプリンター名とプリセット名を常時表示します。**Printer / preset settings…** から機械設定へ直接移動できます。画像の **Add image / Cancel** はスクロールしても隠れません。
 
-生成済みPreviewは用紙と経路を大きく表示し、**Export G-code…** で保存します。色別の別ファイル出力は **More exports → Export colors…** です。生成後の変更・Air run切替は再生成が必要です。
+生成済みPreviewは用紙と経路を大きく表示し、**Export G-code…** で保存します。色別の別ファイル出力は **More exports → Export colors…** です。生成後の変更は再生成が必要です。
 
 ### v0.15.0 の実画面
 
@@ -275,7 +285,7 @@ Windows/Linux の CI・全機能150件・GUIなし90件のテストと配布ZIP�
 1. Windows x64 ビルドの `penplot-studio.exe` を起動。ソースからは下記 `cargo run`。同梱の `examples/alignment-card.svg` を画面にドロップする。
 2. **Artwork** で配置・回転・レイヤー順を変え、**Route** で輪郭だけ／平行ハッチ／クロスハッチを比較する。実線が描画、破線がペン上げ移動。タイムラインでストローク順を追える。**3D lifts** は機械設定の上下 Z とストローク間のリフトを固定視点で立体表示し、Z は 1〜12 倍に誇張できる（[画面例](docs/studio-lifts.png)）。実機の干渉判定ではない。
 3. 外枠は原寸 40 × 24 mm。**Fit** は余白を残して拡縮するので、原寸のまま使うなら Scale = 1。図形は回転→拡縮し、回転後外接枠の左下を紙面 X/Y に合わせる。
-4. ファイルを実機で使う段階で、**Machine** に接触・退避 Z、送り、実際の可動範囲と取付補正を入力する。確認チェックを入れ、先に **Export air run…** で全経路ペン上げの空走ファイルを出力する。[K9 の実測・手動 HOME・初回テスト](docs/K9.md)
+4. ファイルを実機で使う段階で、**Edit → Slice settings → Printer & preset settings → MACHINE PROFILE** に接触・退避 Z、送り、実際の可動範囲と取付補正を入力する。**Generate G-code → Preview → Export G-code** で描画用ファイルを出力する。[K9 の実測・手動 HOME・初回テスト](https://github.com/Xenoah/Penplot-Gcoder/blob/1f082993fc10214152b9510b78401f6435bbf3a2/docs/K9.md) / [P1S・Aries の機種プリセットと絶対 Z](https://github.com/Xenoah/Penplot-Gcoder/blob/1f082993fc10214152b9510b78401f6435bbf3a2/docs/MACHINE-PRESETS.md)
 
 ### ソースからビルド
 
@@ -315,7 +325,6 @@ penplot profile-init measured.json --k9
 # ここで measured.json を実機の測定値に合わせる
 
 # 手動で HOME し、可動域・Z・オフセットを実測した後のみ
-penplot convert --profile measured.json --calibrated --air-run --x 5 --y 5 -o AIRRUN.GCODE examples/alignment-card.svg
 penplot convert --profile measured.json --calibrated --x 5 --y 5 -o PLOT.GCODE examples/alignment-card.svg
 
 # DXF 回転＋余白、SVG クロスハッチ等を実機なしで比較
@@ -324,7 +333,7 @@ penplot check --hatch cross --spacing 1 --angle 45 --optimize examples/alignment
 
 # Studio で保存した編集結果を、同じ設定・可視レイヤーで変換
 penplot check my-job.penplot
-penplot convert --calibrated --air-run -o JOBAIR.GCODE my-job.penplot
+penplot convert --calibrated -o JOB.GCODE my-job.penplot
 penplot --help
 ```
 
