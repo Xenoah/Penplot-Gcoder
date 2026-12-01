@@ -19,11 +19,11 @@ pub fn install(ctx: &egui::Context) {
     v.code_bg_color = BACKGROUND;
     v.weak_text_color = Some(MUTED);
     v.selection.bg_fill = Color32::from_rgb(22, 66, 81);
-    v.selection.stroke = Stroke::new(1.5, CYAN);
+    v.selection.stroke = Stroke::new(1.5_f32, CYAN);
     v.hyperlink_color = CYAN;
     v.warn_fg_color = YELLOW;
     v.error_fg_color = MAGENTA;
-    v.window_stroke = Stroke::new(1., EDGE);
+    v.window_stroke = Stroke::new(1.0_f32, EDGE);
     v.window_corner_radius = 3.into();
     v.menu_corner_radius = 2.into();
     v.window_shadow = egui::epaint::Shadow {
@@ -41,8 +41,8 @@ pub fn install(ctx: &egui::Context) {
         &mut v.widgets.open,
     ] {
         widget.corner_radius = 2.into();
-        widget.fg_stroke = Stroke::new(1., TEXT);
-        widget.bg_stroke = Stroke::new(1., EDGE);
+        widget.fg_stroke = Stroke::new(1.0_f32, TEXT);
+        widget.bg_stroke = Stroke::new(1.0_f32, EDGE);
         widget.expansion = 0.;
     }
     v.widgets.noninteractive.bg_fill = PANEL;
@@ -50,10 +50,10 @@ pub fn install(ctx: &egui::Context) {
     v.widgets.inactive.weak_bg_fill = Color32::from_rgb(21, 31, 49);
     v.widgets.hovered.bg_fill = Color32::from_rgb(24, 55, 72);
     v.widgets.hovered.weak_bg_fill = v.widgets.hovered.bg_fill;
-    v.widgets.hovered.bg_stroke = Stroke::new(1., CYAN);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, CYAN);
     v.widgets.active.bg_fill = Color32::from_rgb(62, 28, 61);
     v.widgets.active.weak_bg_fill = v.widgets.active.bg_fill;
-    v.widgets.active.bg_stroke = Stroke::new(1.5, MAGENTA);
+    v.widgets.active.bg_stroke = Stroke::new(1.5_f32, MAGENTA);
     v.widgets.open = v.widgets.hovered;
     ctx.set_visuals(v);
     ctx.style_mut(|s| {
@@ -88,9 +88,9 @@ fn phase(ctx: &egui::Context) -> f32 {
 }
 
 pub fn glow_line(p: &egui::Painter, points: [Pos2; 2], color: Color32) {
-    p.line_segment(points, Stroke::new(7., color.gamma_multiply(0.06)));
-    p.line_segment(points, Stroke::new(3., color.gamma_multiply(0.14)));
-    p.line_segment(points, Stroke::new(1., color));
+    p.line_segment(points, Stroke::new(7.0_f32, color.gamma_multiply(0.06)));
+    p.line_segment(points, Stroke::new(3.0_f32, color.gamma_multiply(0.14)));
+    p.line_segment(points, Stroke::new(1.0_f32, color));
 }
 
 pub fn brand(ui: &mut egui::Ui) {
@@ -116,7 +116,7 @@ pub fn brand(ui: &mut egui::Ui) {
         c + Vec2::new(-14., 0.),
         c + Vec2::new(-14., -9.),
     ];
-    p.add(egui::Shape::line(emblem, Stroke::new(1.5, CYAN)));
+    p.add(egui::Shape::line(emblem, Stroke::new(1.5_f32, CYAN)));
     glow_line(p, [c + Vec2::new(-6., 5.), c + Vec2::new(7., -8.)], MAGENTA);
     p.circle_filled(c + Vec2::new(-6., 5.), 2., YELLOW);
     p.text(
@@ -184,7 +184,7 @@ pub fn section(ui: &mut egui::Ui, label: &str) {
     if x < ui.max_rect().right() {
         ui.painter().line_segment(
             [Pos2::new(x, y), Pos2::new(ui.max_rect().right(), y)],
-            Stroke::new(1., EDGE),
+            Stroke::new(1.0_f32, EDGE),
         );
     }
 }
@@ -217,7 +217,7 @@ pub fn corners(p: &egui::Painter, rect: Rect, color: Color32) {
                 corner,
                 corner + Vec2::new(dx * 20., 0.),
             ],
-            Stroke::new(1.5, color),
+            Stroke::new(1.5_f32, color),
         ));
     }
 }
@@ -230,14 +230,14 @@ pub fn stage(p: &egui::Painter, rect: Rect) {
         let x = rect.left() + n as f32 * 40.;
         p.line_segment(
             [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-            Stroke::new(0.5, grid),
+            Stroke::new(0.5_f32, grid),
         );
     }
     for n in 1..=(rect.height() / 40.).min(100.) as usize {
         let y = rect.top() + n as f32 * 40.;
         p.line_segment(
             [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-            Stroke::new(0.5, grid),
+            Stroke::new(0.5_f32, grid),
         );
     }
     corners(p, rect.shrink(2.), EDGE);
@@ -247,13 +247,23 @@ pub fn pen_target(p: &egui::Painter, tip: Pos2, moving: bool) {
     let t = if moving { phase(p.ctx()) } else { 0.25 };
     let radius = 11. + (t * std::f32::consts::TAU).sin() * 2.;
     if motion_enabled(p.ctx()) {
-        p.circle_stroke(tip, radius + 3., Stroke::new(5., CYAN.gamma_multiply(0.12)));
-        p.circle_stroke(tip, radius, Stroke::new(1., CYAN));
+        p.circle_stroke(
+            tip,
+            radius + 3.,
+            Stroke::new(5.0_f32, CYAN.gamma_multiply(0.12)),
+        );
+        p.circle_stroke(tip, radius, Stroke::new(1.0_f32, CYAN));
         for d in [Vec2::X, Vec2::Y] {
-            p.line_segment([tip - d * 18., tip - d * 13.], Stroke::new(1., MAGENTA));
-            p.line_segment([tip + d * 13., tip + d * 18.], Stroke::new(1., MAGENTA));
+            p.line_segment(
+                [tip - d * 18., tip - d * 13.],
+                Stroke::new(1.0_f32, MAGENTA),
+            );
+            p.line_segment(
+                [tip + d * 13., tip + d * 18.],
+                Stroke::new(1.0_f32, MAGENTA),
+            );
         }
     }
     p.circle_filled(tip, 4.5, MAGENTA);
-    p.circle_stroke(tip, 5., Stroke::new(1.2, Color32::WHITE));
+    p.circle_stroke(tip, 5., Stroke::new(1.2_f32, Color32::WHITE));
 }
