@@ -121,6 +121,9 @@ impl Simulation {
             initial: None,
             unsupported_line: None,
         };
+        let Ok(plot_range) = profile.plot_command_range(gcode) else {
+            return result.reject(1);
+        };
         let (mut px, mut py, mut z, mut feed) = (None::<f64>, None::<f64>, None::<f64>, 0.);
         let mut color = Color32::from_rgb(29, 60, 99);
         let mut start = 0;
@@ -128,6 +131,9 @@ impl Simulation {
             let line = raw.trim();
             let source = start..start + raw.trim_end().len();
             start += raw.len();
+            if source.start < plot_range.start || source.start >= plot_range.end {
+                continue;
+            }
             if let Some(ink) = line.strip_prefix("; INK ") {
                 if let Some([r, g, b]) = penplot::ink_rgb(ink) {
                     color = Color32::from_rgb(r, g, b);
@@ -613,5 +619,44 @@ mod tests {
         near(p.time, 0.);
         p.seek(-1., 2.);
         near(p.time, 0.);
+    }
+    #[test]
+    fn aries_playback_uses_original_line_numbers_and_paper_coordinates_without_fake_homing() {
+        let mut p = Profile::for_machine(penplot::MachinePreset::VoxelabAries);
+        p.pen_down_z = 12.;
+        p.pen_up_z = 16.;
+        let job = p.aries_job.as_mut().unwrap();
+        job.home_before_run = true;
+        job.park_after_run = true;
+        let strokes = vec![penplot::Stroke {
+            points: vec![Point::new(90., 100.), Point::new(110., 100.)],
+            layer: "Ink:#000000".into(),
+            group: 0,
+            closed: false,
+            filled: false,
+        }];
+        for air in [false, true] {
+            let output = penplot::generate_with_travel(&strokes, &p, air, false).unwrap();
+            let s = Simulation::from_commands(&output.gcode, &p, air);
+            assert_eq!(s.unsupported_line, None);
+            near(
+                s.duration,
+                if air {
+                    output.air_seconds
+                } else {
+                    output.seconds
+                },
+            );
+            assert_eq!(s.down_count, usize::from(!air));
+            for m in &s.moves {
+                assert_eq!(
+                    &output.gcode[m.source.clone()],
+                    output.gcode.lines().nth(m.line - 1).unwrap()
+                );
+                assert!((90.0..=110.0).contains(&m.to.x));
+                near(m.to.y, 100.);
+                assert!((12.0..=16.0).contains(&m.to.z));
+            }
+        }
     }
 }

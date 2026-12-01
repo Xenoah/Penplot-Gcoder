@@ -2,6 +2,16 @@
 
 SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
+## v0.18.0: Voxelab Ariesの冷間ペンジョブ
+
+VoxelMaker／FlashPrint系の提供サンプルをもとに、中心XY原点とペン用の開始・終了処理を追加しました。加熱・押出・温度待ちは出力せず、ペンの描画Zと退避Zを使います。開始原点復帰と終了退避は個別設定で、既定は無効です。旧プロジェクトの出力形式は保持します。
+
+[Windows x64 ZIP v0.18.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.18.0/Penplot-Gcoder-v0.18.0-Windows-x64.zip) | [Aries操作ガイド](docs/ARIES-PEN.ja.md) | [未校正プロファイル](examples/aries-pen-profile.json) | [Release notes](docs/releases/v0.18.0.md)
+
+**実測したペン高さの設定が必要です。Aries実機での冷間実行は未検証です。** この版の実画面は未撮影です。今回のクラウド環境ではデスクトップ操作機能を利用できず、GUI内部の生成→確認→出力とCLIをテストしています。以下は画面構成の参考となる **v0.17.10のLinux実画面** です。
+
+![参考: v0.17.10 Linux G-code Preview](docs/screenshots/studio-v0.17.10-linux-2d.png)
+
 ## v0.17.10: Rust 1.97互換と配布ガイドの整備
 
 描画幅23箇所のf32型を明示し、文字経路処理のループを新しいClippyでも警告なしにしました。配布用Rustは1.90を維持し、CIにRust 1.97の検査を追加しました。ZIPには現在版を含む全リリースノートとレビュー用SVGを同梱し、READMEからオフラインでも参照できます。

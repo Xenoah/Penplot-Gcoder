@@ -60,8 +60,10 @@ fn bambu_export_gate_survives_profile_renaming_and_valid_abs_z_values() {
 }
 
 #[test]
-fn aries_uses_two_absolute_targets_in_the_same_frame_and_no_startup_or_dwell() {
+fn legacy_aries_keeps_absolute_targets_and_no_startup_or_dwell() {
     let mut p = Profile::for_machine(MachinePreset::VoxelabAries);
+    p.aries_job = None;
+    p.origin = penplot::Origin::LeftBottom;
     p.pen_down_z = 2.0;
     p.pen_up_z = 6.0;
     p.offset_z = 0.5;

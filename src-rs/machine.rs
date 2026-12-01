@@ -1,4 +1,4 @@
-//! Deterministic, offline G-code export for a manually homed Cartesian machine.
+//! Deterministic, offline G-code export with explicit machine-specific setup options.
 use crate::{Point, Stroke};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -46,7 +46,7 @@ impl MachinePreset {
                 "Layout only. P1S cold homing, tool clearance and job-file compatibility are not verified. Do not run raw plot G-code as a Bambu print job."
             }
             Self::VoxelabAries => {
-                "Experimental. Measure the homed origin, usable area, XY offsets and both absolute Z heights with your own mount. The manual lists .gcode over USB; cold plot execution is not hardware-verified."
+                "Experimental FlashPrint cold pen job. New presets use center XY. Measure contact/clearance Z; optional homing/parking are outside the simulated plot. Hardware execution is unverified."
             }
         }
     }
@@ -166,6 +166,9 @@ pub struct Profile {
     /// Presence marks the explicit K9 planner-preamble option, including while disabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub k9_start_gcode: Option<K9StartGcode>,
+    /// Explicit FlashPrint cold-job dialect; absent in pre-0.18 saved profiles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aries_job: Option<crate::AriesJob>,
 }
 
 impl Default for Profile {
@@ -191,6 +194,7 @@ impl Default for Profile {
             liftup_delay: 0,
             k9_lift_mm: None,
             k9_start_gcode: None,
+            aries_job: None,
         }
     }
 }
@@ -225,6 +229,12 @@ impl Profile {
         let size = preset.nominal_size_mm();
         Self {
             name: preset.name().to_owned(),
+            origin: if preset == MachinePreset::VoxelabAries {
+                Origin::Center
+            } else {
+                Origin::LeftBottom
+            },
+            aries_job: (preset == MachinePreset::VoxelabAries).then(crate::AriesJob::default),
             machine_preset: Some(preset),
             bed_x: size,
             bed_y: size,
@@ -261,6 +271,16 @@ impl Profile {
                 Some("Enter measured Draw Z and Clearance Z before exporting for Voxelab Aries.")
             }
             _ => None,
+        }
+    }
+
+    /// Command bytes modeled by playback. A vendor wrapper is accepted only if it
+    /// exactly matches this profile and the rounded plot body it surrounds.
+    pub fn plot_command_range(&self, gcode: &str) -> Result<std::ops::Range<usize>, String> {
+        if self.aries_job.is_some() {
+            crate::aries::plot_range(gcode, self)
+        } else {
+            Ok(0..gcode.len())
         }
     }
 
@@ -408,6 +428,9 @@ impl Profile {
                     .into(),
             );
         }
+        if let Some(job) = &self.aries_job {
+            job.validate(self)?;
+        }
         if let Some(start) = &self.k9_start_gcode {
             if self.machine_preset.is_some() {
                 return Err("K9 start G-code is not supported by this machine preset".into());
@@ -530,7 +553,7 @@ pub struct Output {
     pub travel_mm: f64,
     pub curved_travel: Vec<CurvedTravel>,
     /// Nominal movement and dwell only; excludes initial XY/Z, acceleration,
-    /// firmware overhead, and any homing done manually before running.
+    /// firmware overhead, and all manual or optional job homing/setup/parking.
     pub seconds: f64,
     /// Nominal duration for the same XY commands without changing the Z height.
     pub air_seconds: f64,
@@ -612,15 +635,21 @@ pub fn generate_with_travel(
         air_seconds: 0.0,
     };
     let mut lift_seconds = 0.0;
-    result
-        .gcode
-        .push_str("; Penplot-Gcoder / manual HOME before run\n");
+    result.gcode.push_str(if profile.aries_job.is_some() {
+        "; Penplot-Gcoder / drawing moves\n"
+    } else {
+        "; Penplot-Gcoder / manual HOME before run\n"
+    });
     if profile.machine_preset == Some(MachinePreset::VoxelabAries) {
         result.gcode.push_str(
             "; Voxelab Aries experimental: verify cold playback and absolute XYZ with pen removed\n",
         );
     }
-    result.gcode.push_str("G21\nG90\n");
+    result.gcode.push_str(if profile.aries_job.is_some() {
+        "G90\n"
+    } else {
+        "G21\nG90\n"
+    });
     if let Some(start) = &profile.k9_start_gcode
         && start.enabled
     {
@@ -721,6 +750,9 @@ pub fn generate_with_travel(
     result.air_seconds +=
         result.draw_mm / profile.draw_speed + result.travel_mm / profile.travel_speed;
     result.seconds = result.air_seconds + if air_run { 0.0 } else { lift_seconds };
+    if profile.aries_job.is_some() {
+        result.gcode = crate::aries::wrap(&result.gcode, profile)?;
+    }
     Ok(result)
 }
 

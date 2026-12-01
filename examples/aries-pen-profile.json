@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "name": "Voxelab Aries",
+  "machine_preset": "voxelab_aries",
+  "bed_x": 200.0,
+  "bed_y": 200.0,
+  "max_z": 200.0,
+  "origin": "center",
+  "offset_x": 0.0,
+  "offset_y": 0.0,
+  "offset_z": 0.0,
+  "pen_up_z": 0.0,
+  "pen_down_z": 0.0,
+  "draw_speed": 10.0,
+  "travel_speed": 20.0,
+  "pen_up_speed": 2.0,
+  "pen_down_speed": 2.0,
+  "touchdown_delay": 0,
+  "liftup_delay": 0,
+  "aries_job": {
+    "home_before_run": false,
+    "park_after_run": false,
+    "home_clearance_z": 50.0
+  }
+}

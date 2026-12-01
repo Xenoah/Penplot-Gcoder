@@ -47,8 +47,8 @@ pub(super) fn tr(japanese: bool, text: &'static str) -> &'static str {
         "Layout only: 1 mm/s animation and 3 mm illustrative lifts. Not machine height or run time. No G-code or export." => {
             "レイアウト専用：1 mm/s・リフト3 mmの模式表示です。実機の高さ・加工時間ではありません。G-codeの生成・出力はできません。"
         }
-        "Commanded motion + dwell. Unknown initial XY/Z moves, acceleration and firmware limits are not simulated; no collision check." => {
-            "指令移動と待機を再生します。開始位置不明のXY／Z移動、加減速、ファームウェアの制限、干渉判定は再現しません。"
+        "Commanded motion + dwell. Initial XY/Z, homing/setup/parking, acceleration and firmware limits are not simulated; no collision check." => {
+            "指令移動と待機を再生します。開始位置不明のXY／Z移動、原点復帰・開始／終了動作、加減速、ファームウェアの制限、干渉判定は再現しません。"
         }
         "Reset view" => "表示をリセット",
         "Ctrl/Cmd+wheel or pinch: zoom · Wheel: scroll · Drag: pan" => {
@@ -440,7 +440,7 @@ impl ExportInspection {
         if self.layout_only {
             ui.colored_label(Color32::YELLOW, tr(self.japanese, "Layout only: 1 mm/s animation and 3 mm illustrative lifts. Not machine height or run time. No G-code or export."));
         } else {
-            ui.small(tr(self.japanese, "Commanded motion + dwell. Unknown initial XY/Z moves, acceleration and firmware limits are not simulated; no collision check."));
+            ui.small(tr(self.japanese, "Commanded motion + dwell. Initial XY/Z, homing/setup/parking, acceleration and firmware limits are not simulated; no collision check."));
         }
         ui.horizontal_wrapped(|ui| {
             let before = self.isometric;

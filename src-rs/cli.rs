@@ -47,8 +47,12 @@ const HELP: &str = r#"penplot | offline pen-plotter compiler
 Output never overwrites an existing file. Both modes preflight the final commands.
 'check' can use the demo profile. Export requires a project or a measured profile.
 Projects use their saved visible layers, placement and profile; no setting overrides.
-No machine access, homing, extrusion, heating or motor disable commands.
+No machine access, extrusion, heating or motor-disable commands.
+Aries cold jobs can include optional homing/parking; both default off.
 P1S is layout-only. Aries output is experimental and requires measured Z values.
+New --aries profiles use center XY and FlashPrint cold-job output. Old profiles
+without aries_job retain their saved output. aries_job.home_before_run and
+park_after_run enable explicit machine moves that the preview does not simulate.
 In profile JSON, pen_down_z (Draw Z) and pen_up_z (Clearance Z) are separate
 absolute heights in mm from the same active/homed Z origin; offset_z adds to both.
 An optional K9 k9_lift_mm overrides Clearance Z with Draw Z + lift.

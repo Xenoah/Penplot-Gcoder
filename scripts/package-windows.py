@@ -77,6 +77,8 @@ def main():
         files[str(file).replace("\\", "/")] = file
     for file in Path("docs/screenshots").glob("*.md"):
         files[str(file).replace("\\", "/")] = file
+    files["docs/ARIES-PEN.ja.md"] = Path("docs/ARIES-PEN.ja.md")
+    files["examples/aries-pen-profile.json"] = Path("examples/aries-pen-profile.json")
     files["docs/REVIEW-v0.16.0.ja.md"] = Path("docs/REVIEW-v0.16.0.ja.md")
     # Keep the release notes linked from the packaged README available offline.
     for file in Path("docs/releases").glob("*.md"):

@@ -1305,6 +1305,73 @@ impl Studio {
                     .selectable_value(&mut profile.origin, Origin::Center, "Center")
                     .changed();
             });
+        if profile.machine_preset == Some(MachinePreset::VoxelabAries) {
+            ui.separator();
+            let mut cold_job = profile.aries_job.is_some();
+            if ui
+                .checkbox(
+                    &mut cold_job,
+                    if self.japanese {
+                        "FlashPrint形式の冷間ペンジョブ"
+                    } else {
+                        "FlashPrint cold pen job"
+                    },
+                )
+                .changed()
+            {
+                profile.aries_job = cold_job.then(penplot::AriesJob::default);
+                if cold_job {
+                    profile.origin = Origin::Center;
+                }
+                changed = true;
+            }
+            if let Some(job) = &mut profile.aries_job {
+                ui.small(if self.japanese {
+                    "中心原点。加熱・押出・温度待ちは出力しません。"
+                } else {
+                    "Center XY. No heating, extrusion or temperature waits."
+                });
+                changed |= ui
+                    .checkbox(
+                        &mut job.home_before_run,
+                        if self.japanese {
+                            "開始時に原点復帰する"
+                        } else {
+                            "Home at job start"
+                        },
+                    )
+                    .changed();
+                if job.home_before_run {
+                    changed |= number(
+                        ui,
+                        if self.japanese {
+                            "XY原点復帰前のZ (mm)"
+                        } else {
+                            "Z before XY homing (mm)"
+                        },
+                        &mut job.home_clearance_z,
+                        0.1,
+                    );
+                }
+                changed |= ui
+                    .checkbox(
+                        &mut job.park_after_run,
+                        if self.japanese {
+                            "終了時にZ・XYを退避する"
+                        } else {
+                            "Home Z / XY at job end"
+                        },
+                    )
+                    .changed();
+                ui.small(if self.japanese { "原点復帰・終了退避はプレビューで再現しません。取り付け部との干渉を実機で確認してください。無効時は手動HOMEが必要です。" } else { "Homing/parking are not simulated. Verify mount clearance. With start homing off, HOME manually first." });
+            } else {
+                ui.small(if self.japanese {
+                    "保存済みの従来形式を維持しています。有効化すると中心原点へ切り替わります。"
+                } else {
+                    "Legacy output preserved. Enabling switches to center XY."
+                });
+            }
+        }
         changed |= number(ui, "Command offset X (mm)", &mut profile.offset_x, 0.1);
         changed |= number(ui, "Command offset Y (mm)", &mut profile.offset_y, 0.1);
         ui.separator();

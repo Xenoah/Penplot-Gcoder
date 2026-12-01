@@ -526,6 +526,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn aries_edit_generate_preview_export_refreshes_the_selected_job_mode() {
+        let mut app = Studio::default();
+        app.apply_machine_preset(Some(MachinePreset::VoxelabAries));
+        app.add_mark(vec![Point::new(90., 100.), Point::new(110., 100.)], false)
+            .unwrap();
+        app.rebuild();
+        assert_eq!(app.workflow_action(), WorkflowAction::Layout);
+        app.profile.pen_down_z = 12.;
+        app.profile.pen_up_z = 16.;
+        app.air_first = false;
+        app.invalidate();
+        app.rebuild();
+        app.request_generation(false);
+        assert_eq!(app.workspace, Workspace::Preview);
+        assert_eq!(app.workflow_action(), WorkflowAction::Export);
+        let first = app.export_commands(false).unwrap();
+        assert!(first.gcode.contains("M603 MINX"));
+        assert!(!first.gcode.lines().any(|s| s == "G28"));
+        app.switch_workspace(Workspace::Edit);
+        app.profile.aries_job.as_mut().unwrap().home_before_run = true;
+        app.invalidate();
+        app.rebuild();
+        assert!(!app.can_export(false));
+        app.request_generation(false);
+        let second = app.export_commands(false).unwrap();
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert!(second.gcode.contains("G28\nM132 X Y Z A B"));
+        assert!(app.profile.plot_command_range(&second.gcode).is_ok());
+    }
+
+    #[test]
     fn layout_action_requires_current_plan_and_preserves_export_blocker() {
         for preset in [MachinePreset::BambuP1s, MachinePreset::VoxelabAries] {
             let mut app = Studio {

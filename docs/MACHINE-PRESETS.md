@@ -19,9 +19,7 @@ Studio の **Edit → Printer & preset settings → MACHINE PROFILE → Load a m
 
 ## Voxelab Aries
 
-[Voxelab 公式説明書](https://enfss.voxelab3dp.com/10000/software/704d44cbccfc0bc0ab8dfa2747925e31.pdf) に 200 mm 角の造形サイズ、USB メモリーからの印刷、およびスライサー出力の `.gx` / `.g` / `.gcode` が記載されています。このアプリは **拡張子 `.gcode` のテキストのみ**。USB 制御や `.gx` の作成はしません。説明書の対応ファイル形式は、加熱・原点復帰を含まない本アプリのファイルが、個々のファームウェアで正しく動く保証ではありません。
-
-冷えた状態でペンを外し、メーカー指定手順で安全に原点復帰できることと、開始から終了までの移動・絶対座標・ファイル認識を確認してください。小さな図形をベッド中央に配置し、Air run を先に確認。初回は本体側で停止できる状態で立会い、想定外の加熱・自動原点復帰・待機・移動があれば中止してください。認識しない場合は拡張子の付け替えや既存の印刷スタートコードの流用はしないでください。アプリの命令は G21、G90、G1 のみ（Aries では G4 待機も出力しません）。ファームがファイル外で行う動作は制御できません。
+v0.18.0の新規プリセットは中心XY原点とFlashPrint形式の冷間ペンジョブを使用します。描画Zと退避Zは実測して設定してください。開始原点復帰と終了退避はそれぞれ既定で無効です。旧保存設定の原点・出力形式は自動変更しません。手順と機種固有命令、プレビューの対象外となる動作は[Aries操作ガイド](ARIES-PEN.ja.md)を参照してください。
 
 ## Bambu Lab P1S
 
@@ -40,4 +38,4 @@ penplot check --profile aries.json example.svg
 
 ---
 
-Both height fields are absolute millimetres from the same active/homed Z=0. Keep the common offset at zero if you enter final commanded heights. P1S is layout-only; Aries is experimental and starts with unmeasured Z; the K9 preset is unchanged. The app writes files only and does not connect to, home, heat or control any printer.
+Both height fields are absolute millimetres from the same active/homed Z=0. Keep the common offset at zero if you enter final commanded heights. P1S is layout-only; Aries is experimental and starts with unmeasured Z; the K9 preset is unchanged. The app writes files only and never connects to a printer. Aries files may include explicit optional homing/parking; no heating or extrusion is emitted.

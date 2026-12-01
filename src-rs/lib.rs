@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs::File, io::Read, path::Path};
 
+mod aries;
+pub use aries::AriesJob;
 mod bucket;
 mod pen_width;
 pub use bucket::{Pattern, PatternSettings, bucket_region, region_contains};
