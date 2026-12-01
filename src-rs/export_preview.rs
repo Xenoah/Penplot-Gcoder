@@ -17,6 +17,12 @@ pub(super) fn tr(japanese: bool, text: &'static str) -> &'static str {
         return text;
     }
     match text {
+        "Bambu Lab P1S is layout-only: raw G-code export is not enabled until cold homing and job compatibility are verified." => {
+            "P1S：冷間原点復帰とジョブ形式が未検証のため、実機用G-codeは未対応です。経路のみ確認できます。"
+        }
+        "Enter measured Draw Z and Clearance Z before exporting for Voxelab Aries." => {
+            "Aries：プリンター設定で実測した描画Zと退避Zを入力すると、G-CODE生成が使えます。"
+        }
         "Layout route preview - no G-code" => "レイアウト経路プレビュー（G-codeなし）",
         "Exported plot G-code" => "保存済み描画G-code",
         "Generated plot G-code" => "生成済み描画G-code",
@@ -42,8 +48,8 @@ pub(super) fn tr(japanese: bool, text: &'static str) -> &'static str {
         }
         "Layout route (illustrative)" => "レイアウト経路（模式表示）",
         "Generated plot" => "生成済み描画",
-        "Layout only: 1 mm/s animation and 3 mm illustrative lifts. Not machine height or run time. No G-code or export." => {
-            "レイアウト専用：1 mm/s・リフト3 mmの模式表示です。実機の高さ・加工時間ではありません。G-codeの生成・出力はできません。"
+        "Layout only: configured speeds and 3 mm illustrative lifts. Not machine height or run time. No G-code or export." => {
+            "レイアウト専用：設定速度・リフト3 mmの模式表示です。実機の高さ・加工時間ではありません。G-codeの生成・出力はできません。"
         }
         "Commanded motion + dwell. Initial XY/Z, homing/setup/parking, acceleration and firmware limits are not simulated; no collision check." => {
             "指令移動と待機を再生します。開始位置不明のXY／Z移動、原点復帰・開始／終了動作、加減速、ファームウェアの制限、干渉判定は再現しません。"
@@ -72,13 +78,13 @@ pub(super) fn tr(japanese: bool, text: &'static str) -> &'static str {
             "経路計算後に順序を確認できます。実機用の命令は生成しません。"
         }
         "Import or draw artwork, then click Generate G-code." => {
-            "図面の取り込み・編集後に「G-codeを生成」を押してください。"
+            "図面の取り込み・編集後に「G-CODE生成」を押してください。"
         }
         "Review the generated commands here, then use Export G-code. Edits require a new generation." => {
             "ここで生成結果を確認してから「G-codeを書き出す」へ進みます。編集後は再生成が必要です。"
         }
-        "Regenerate G-code" => "G-codeを再生成",
-        "Generate G-code" => "G-codeを生成",
+        "Regenerate G-code" => "G-CODE生成",
+        "Generate G-code" => "G-CODE生成",
         "Review G-code" => "G-codeを確認",
         "Export G-code…" => "G-codeを書き出す…",
         "Changed — regenerate before export" => "変更あり：書き出す前に再生成してください",
@@ -226,13 +232,13 @@ impl ExportInspection {
         strokes: &[penplot::Stroke],
         profile: &Profile,
     ) -> Self {
-        let simulation = Simulation::from_layout(strokes, Point::new(profile.bed_x, profile.bed_y));
+        let simulation = Simulation::from_layout(strokes, profile);
         let distance = |kind| {
             simulation
                 .moves
                 .iter()
                 .filter(|m| m.kind == kind)
-                .map(|m| m.end - m.begin)
+                .map(|m| ((m.to.x - m.from.x).powi(2) + (m.to.y - m.from.y).powi(2)).sqrt())
                 .sum()
         };
         let empty = Arc::new(Output {
@@ -431,7 +437,7 @@ impl ExportInspection {
             format_duration(self.simulation.duration)
         ));
         if self.layout_only {
-            ui.colored_label(Color32::YELLOW, tr(self.japanese, "Layout only: 1 mm/s animation and 3 mm illustrative lifts. Not machine height or run time. No G-code or export."));
+            ui.colored_label(Color32::YELLOW, tr(self.japanese, "Layout only: configured speeds and 3 mm illustrative lifts. Not machine height or run time. No G-code or export."));
         } else {
             ui.small(tr(self.japanese, "Commanded motion + dwell. Initial XY/Z, homing/setup/parking, acceleration and firmware limits are not simulated; no collision check."));
         }

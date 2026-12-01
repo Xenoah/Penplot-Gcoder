@@ -6,7 +6,6 @@ use super::*;
 pub(super) enum Workspace {
     #[default]
     Edit,
-    Import,
     Preview,
 }
 
@@ -20,10 +19,8 @@ pub(super) enum InspectorTab {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WorkflowAction {
     Import,
-    Edit,
     FinishImport,
     Generate,
-    Layout,
     Review,
     Export,
     Wait(&'static str),
@@ -34,7 +31,6 @@ impl Workspace {
     fn label(self) -> &'static str {
         match self {
             Self::Edit => "Edit",
-            Self::Import => "Import",
             Self::Preview => "G-code Preview",
         }
     }
@@ -68,7 +64,7 @@ impl Studio {
         } else if self.import_dialog.is_some() || self.import_task.is_some() {
             WorkflowAction::Wait("Importing…")
         } else if self.raster_import.is_busy() {
-            if self.workspace == Workspace::Import {
+            if self.workspace == Workspace::Edit {
                 WorkflowAction::Wait("Finish image import")
             } else {
                 WorkflowAction::FinishImport
@@ -79,23 +75,11 @@ impl Studio {
             WorkflowAction::Wait("Generating…")
         } else if self.layers.is_empty() {
             WorkflowAction::Import
-        } else if self.workspace == Workspace::Import {
-            WorkflowAction::Edit
         } else if self.can_export() {
             if self.workspace == Workspace::Preview {
                 WorkflowAction::Export
             } else {
                 WorkflowAction::Review
-            }
-        } else if self.can_inspect_layout() {
-            if self
-                .export_inspection
-                .as_ref()
-                .is_some_and(|i| i.layout_only && i.revision == self.revision)
-            {
-                WorkflowAction::Review
-            } else {
-                WorkflowAction::Layout
             }
         } else if self.can_request_generation()
             && (self.error.is_none() || self.preview_dirty || self.plan_task.is_some())
@@ -108,7 +92,7 @@ impl Studio {
 
     pub(super) fn workflow_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.horizontal_wrapped(|ui| {
-            for workspace in [Workspace::Import, Workspace::Edit, Workspace::Preview] {
+            for workspace in [Workspace::Edit, Workspace::Preview] {
                 if cyber::tab(ui, self.workspace == workspace, workspace.label()).clicked() {
                     self.switch_workspace(workspace);
                 }
@@ -117,35 +101,38 @@ impl Studio {
             let action = self.workflow_action();
             let label = match action {
                 WorkflowAction::Import => "Add artwork…",
-                WorkflowAction::Edit => "Continue to Edit",
                 WorkflowAction::FinishImport => "Finish image import",
-                WorkflowAction::Generate if self.export_inspection.is_some() => {
-                    tr(self.japanese, "Regenerate G-code")
-                }
                 WorkflowAction::Generate => tr(self.japanese, "Generate G-code"),
-                WorkflowAction::Layout => tr(self.japanese, "Preview layout route"),
-                WorkflowAction::Review if self.profile.export_blocker().is_some() => {
-                    tr(self.japanese, "Review layout route")
-                }
                 WorkflowAction::Review => tr(self.japanese, "Review G-code"),
                 WorkflowAction::Export => tr(self.japanese, "Export G-code…"),
                 WorkflowAction::Wait(label) => label,
                 WorkflowAction::Blocked => tr(self.japanese, "Generate G-code"),
             };
             let enabled = !matches!(action, WorkflowAction::Wait(_) | WorkflowAction::Blocked);
+            let pending = action == WorkflowAction::Generate && self.needs_generation();
+            let fill = if pending && cyber::motion_enabled(ctx) && ctx.input(|i| i.focused) {
+                let t = ctx.input(|i| i.time);
+                ctx.request_repaint_after(Duration::from_millis(80));
+                let strength = (0.70 + 0.30 * (t * std::f64::consts::TAU / 1.6).sin()) as f32;
+                ACCENT.gamma_multiply(strength)
+            } else {
+                ACCENT
+            };
             let response = ui.add_enabled(
                 enabled,
                 egui::Button::new(RichText::new(label).strong().color(cyber::BACKGROUND))
-                    .fill(ACCENT)
+                    .fill(fill)
+                    .stroke(Ink::new(
+                        if pending { 2.0_f32 } else { 0.0_f32 },
+                        cyber::YELLOW,
+                    ))
                     .min_size(Vec2::new(148., 30.)),
             );
             if response.clicked() {
                 match action {
                     WorkflowAction::Import => self.select_files(ctx),
-                    WorkflowAction::Edit => self.switch_workspace(Workspace::Edit),
-                    WorkflowAction::FinishImport => self.switch_workspace(Workspace::Import),
+                    WorkflowAction::FinishImport => self.switch_workspace(Workspace::Edit),
                     WorkflowAction::Generate => self.request_generation(),
-                    WorkflowAction::Layout => self.inspect_layout(),
                     WorkflowAction::Review => self.switch_workspace(Workspace::Preview),
                     WorkflowAction::Export => self.save_gcode(),
                     _ => {}
@@ -165,19 +152,14 @@ impl Studio {
         });
         if self.workflow_action() == WorkflowAction::Blocked {
             ui.colored_label(WARN, self.generation_unavailable_reason());
-        } else if self
-            .export_inspection
-            .as_ref()
-            .is_some_and(|i| i.layout_only)
-        {
-            ui.colored_label(
-                WARN,
-                tr(
-                    self.japanese,
-                    "Layout preview only. Machine G-code export is still blocked.",
-                ),
-            );
-        } else if self.export_inspection.is_some() && !self.can_export() {
+            if self.can_inspect_layout()
+                && ui
+                    .small_button(tr(self.japanese, "Preview layout route"))
+                    .clicked()
+            {
+                self.inspect_layout();
+            }
+        } else if self.export_inspection.is_some() && self.needs_generation() {
             ui.colored_label(
                 WARN,
                 tr(self.japanese, "Changed — regenerate before export"),
@@ -185,11 +167,19 @@ impl Studio {
         }
     }
 
+    fn needs_generation(&self) -> bool {
+        self.layers.iter().any(|layer| layer.visible)
+            && self.pending_generation.is_none()
+            && self
+                .export_inspection
+                .as_ref()
+                .is_none_or(|i| i.layout_only || i.revision != self.revision)
+    }
+
     pub(super) fn finish_import_navigation(&mut self) {
-        if self.workspace == Workspace::Import
+        if self.workspace == Workspace::Edit
             && self.import_task.is_none()
             && !self.raster_import.is_busy()
-            && self.notices.is_empty()
         {
             self.inspector_tab = InspectorTab::Layers;
             self.switch_workspace(Workspace::Edit);
@@ -203,6 +193,14 @@ impl Studio {
             egui::ScrollArea::vertical().id_salt(("tools", self.workspace)).show(ui, |ui| {
                 match self.workspace {
                     Workspace::Edit => {
+                        section(ui, "ARTWORK");
+                        if ui.add_enabled(!self.raster_import.is_busy() && self.import_task.is_none() && self.import_dialog.is_none(), egui::Button::new(if self.japanese { "図面・画像を追加…" } else { "Add artwork…" })).clicked() {
+                            self.select_files(&ui.ctx().clone());
+                        }
+                        ui.small("SVG / DXF / PNG / JPEG");
+                        egui::CollapsingHeader::new(if self.japanese { "取り込み設定" } else { "Import settings" }).show(ui, |ui| self.import_panel(ui));
+                        for notice in &self.notices { ui.colored_label(WARN, notice); }
+                        ui.separator();
                         section(ui, "TOOLBOX");
                         ui.add_enabled_ui(!self.raster_import.is_busy() && self.text_dialog.is_none(), |ui| {
                             for tool in [Tool::Pan, Tool::Transform, Tool::Rotate, Tool::Bucket, Tool::Line, Tool::Rectangle, Tool::Ellipse, Tool::Freehand] {
@@ -228,16 +226,6 @@ impl Studio {
                             });
                             if self.tools == Tool::Bucket {self.bucket_panel(ui);} else {self.placement_panel(ui);}
                         });
-                    }
-                    Workspace::Import => {
-                        section(ui, "SOURCES");
-                        if ui.add_enabled(!self.raster_import.is_busy() && self.import_task.is_none() && self.import_dialog.is_none(), egui::Button::new("Choose artwork…")).clicked() {
-                            self.select_files(&ui.ctx().clone());
-                        }
-                        ui.small("SVG / DXF / PNG / JPEG");
-                        self.import_panel(ui);
-                        ui.separator();
-                        for notice in &self.notices { ui.colored_label(WARN, notice); }
                     }
                     Workspace::Preview => {}
                 }
@@ -297,7 +285,7 @@ impl Studio {
                 self.canvas_rect = ui.available_rect_before_wrap();
             }
             match self.workspace {
-                Workspace::Import if self.raster_import.is_busy() => {
+                Workspace::Edit if self.raster_import.is_busy() => {
                     if self.import_task.is_some() {
                         ui.spinner();
                         ui.label("Reading vector files… image settings will follow.");
@@ -324,10 +312,12 @@ impl Studio {
                             .color(cyber::TEXT),
                         );
                         ui.label(
-                            RichText::new("01 IMPORT   /   02 EDIT   /   03 G-CODE")
-                                .monospace()
-                                .size(11.)
-                                .color(cyber::CYAN),
+                            RichText::new(
+                                "01 EDIT + IMPORT   /   02 G-CODE PREVIEW   /   03 EXPORT",
+                            )
+                            .monospace()
+                            .size(11.)
+                            .color(cyber::CYAN),
                         );
                         ui.horizontal_wrapped(|ui| {
                             if ui.button("Add artwork…").clicked() {
@@ -393,7 +383,7 @@ impl Studio {
     fn preview_workspace(&mut self, ui: &mut egui::Ui) {
         if let Some(reason) = self.profile.export_blocker() {
             ui.heading(tr(self.japanese, "G-code Preview"));
-            ui.colored_label(super::WARN, reason);
+            ui.colored_label(super::WARN, tr(self.japanese, reason));
             if self.can_inspect_layout()
                 && ui
                     .button(tr(self.japanese, "Preview layout route"))
@@ -441,7 +431,7 @@ impl Studio {
         } else if self.placement_drag.is_some() {
             "Finish or cancel the current placement gesture before exporting.".into()
         } else if let Some(reason) = self.profile.export_blocker() {
-            reason.into()
+            tr(self.japanese, reason).into()
         } else if let Some(error) = &self.error {
             format!("Cannot export: {error}")
         } else if !self.layers.iter().any(|layer| layer.visible) {
@@ -465,6 +455,7 @@ impl Studio {
 
     fn can_inspect_layout(&self) -> bool {
         self.profile.export_blocker().is_some()
+            && self.profile.validate().is_ok()
             && !self.planned.is_empty()
             && !self.preview_dirty
             && self.plan_task.is_none()
@@ -500,7 +491,7 @@ impl Studio {
         }
         match &self.export_inspection {
             None => "Click Generate G-code, review its Preview, then Export.".into(),
-            Some(i) if i.revision != self.revision => {
+            Some(i) if i.layout_only || i.revision != self.revision => {
                 "The job changed. Generate G-code again before Export.".into()
             }
             _ => "Generated G-code is ready to export.".into(),
@@ -537,6 +528,161 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generation_notice_follows_edits_and_does_not_claim_a_calibrated_machine_is_blocked() {
+        let mut app = Studio {
+            japanese: true,
+            profile: Profile::for_machine(MachinePreset::VoxelabAries),
+            ..Default::default()
+        };
+        app.add_mark(vec![Point::new(10., 10.), Point::new(20., 10.)], false)
+            .unwrap();
+        app.rebuild();
+        app.inspect_layout();
+        assert!(app.needs_generation());
+        app.profile.pen_down_z = 2.;
+        app.profile.pen_up_z = 6.;
+        app.invalidate();
+        app.rebuild();
+        assert_eq!(app.workflow_action(), WorkflowAction::Generate);
+        let ctx = egui::Context::default();
+        let output = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| app.workflow_bar(ui, ctx));
+        });
+        let labels: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(labels.contains(&"G-CODE生成"));
+        assert!(
+            !labels
+                .iter()
+                .any(|text| text.contains("出力は制限") || text.contains("layout-only"))
+        );
+        app.request_generation();
+        assert!(!app.needs_generation());
+        assert!(app.can_export());
+        app.profile.draw_speed = 13.;
+        app.invalidate();
+        assert!(app.needs_generation());
+        assert!(!app.can_export());
+        app.request_generation();
+        assert!(!app.needs_generation()); // queued generation is a spinner, not another blink
+    }
+
+    #[test]
+    fn speed_fields_generate_current_feeds_and_round_trip_without_hidden_scaling() {
+        let mut app = Studio::default();
+        app.add_mark(vec![Point::new(10., 10.), Point::new(30., 10.)], false)
+            .unwrap();
+        app.add_mark(vec![Point::new(40., 10.), Point::new(60., 10.)], false)
+            .unwrap();
+        app.rebuild();
+        app.request_generation();
+        let original = app.export_commands().unwrap();
+        let ctx = egui::Context::default();
+        let frame = |app: &mut Studio, events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(700., 1800.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| app.machine_panel(ui));
+                },
+            )
+        };
+        for (label, value) in [
+            ("Draw (mm/s)", "7.5"),
+            ("Travel (mm/s)", "37"),
+            ("Pen up (mm/s)", "4"),
+            ("Pen down (mm/s)", "1.5"),
+        ] {
+            let _ = frame(&mut app, vec![]);
+            let output = frame(&mut app, vec![]);
+            let texts: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t),
+                    _ => None,
+                })
+                .collect();
+            let row = texts.iter().find(|t| t.galley.job.text == label).unwrap();
+            let y = row.pos.y + row.galley.rect.center().y;
+            let pos = texts
+                .iter()
+                .find_map(|t| {
+                    let center = t.pos + t.galley.rect.center().to_vec2();
+                    (center.x > 400.
+                        && (center.y - y).abs() < 10.
+                        && t.galley.job.text.parse::<f64>().is_ok())
+                    .then_some(center)
+                })
+                .expect("the visible speed value is editable");
+            for pressed in [true, false] {
+                let _ = frame(
+                    &mut app,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+            let _ = frame(&mut app, vec![egui::Event::Text(value.into())]);
+            let _ = frame(
+                &mut app,
+                vec![egui::Event::Key {
+                    key: egui::Key::Enter,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+        }
+        assert_eq!(
+            (
+                app.profile.draw_speed,
+                app.profile.travel_speed,
+                app.profile.pen_up_speed,
+                app.profile.pen_down_speed
+            ),
+            (7.5, 37., 4., 1.5)
+        );
+        assert!(!app.can_export());
+        assert!(app.needs_generation());
+        app.rebuild();
+        app.request_generation();
+        let current = app.export_commands().unwrap();
+        assert!(!Arc::ptr_eq(&original, &current));
+        for feed in ["F450.000", "F2220.000", "F240.000", "F90.000"] {
+            assert!(current.gcode.contains(feed), "{feed}");
+        }
+        let simulation =
+            super::super::export_preview::Simulation::from_commands(&current.gcode, &app.profile);
+        assert!((simulation.duration - current.seconds).abs() < 1e-8);
+        let bytes = app.as_project().to_json().unwrap();
+        let mut restored = Studio::default();
+        restored.apply_project(
+            PathBuf::from("speeds.penplot"),
+            Project::from_json(&bytes).unwrap(),
+        );
+        restored.rebuild();
+        restored.request_generation();
+        assert_eq!(current.gcode, restored.export_commands().unwrap().gcode);
+    }
 
     #[test]
     fn default_and_reloaded_projects_generate_drawing_commands_without_a_mode_switch() {
@@ -582,7 +728,7 @@ mod tests {
         app.add_mark(vec![Point::new(90., 100.), Point::new(110., 100.)], false)
             .unwrap();
         app.rebuild();
-        assert_eq!(app.workflow_action(), WorkflowAction::Layout);
+        assert_eq!(app.workflow_action(), WorkflowAction::Blocked);
         app.profile.pen_down_z = 12.;
         app.profile.pen_up_z = 16.;
         app.invalidate();
@@ -616,17 +762,17 @@ mod tests {
                 .unwrap();
             assert!(!app.can_inspect_layout());
             app.rebuild();
-            assert_eq!(app.workflow_action(), WorkflowAction::Layout);
+            assert_eq!(app.workflow_action(), WorkflowAction::Blocked);
             app.inspect_layout();
             assert_eq!(app.workspace, Workspace::Preview);
-            assert_eq!(app.workflow_action(), WorkflowAction::Review);
+            assert_eq!(app.workflow_action(), WorkflowAction::Blocked);
             assert!(app.profile.export_blocker().is_some());
             assert!(app.export_commands().is_err());
             app.options.x += 1.;
             app.invalidate();
             assert!(!app.can_inspect_layout());
             app.rebuild();
-            assert_eq!(app.workflow_action(), WorkflowAction::Layout);
+            assert_eq!(app.workflow_action(), WorkflowAction::Blocked);
             app.inspect_layout();
             assert_eq!(
                 app.export_inspection.as_ref().unwrap().revision,
@@ -662,7 +808,7 @@ mod tests {
         app.raster_import.extend(vec![PathBuf::from("pending.png")]);
         assert_eq!(app.workflow_action(), WorkflowAction::FinishImport);
         assert!(!app.can_export());
-        app.switch_workspace(Workspace::Import);
+        app.switch_workspace(Workspace::Edit);
         assert_eq!(
             app.workflow_action(),
             WorkflowAction::Wait("Finish image import")
@@ -672,9 +818,9 @@ mod tests {
     #[test]
     fn completed_import_moves_to_edit_but_keeps_pending_images_and_notices_visible() {
         for (pending_image, warning, workspace, expected) in [
-            (false, false, Workspace::Import, Workspace::Edit),
-            (true, false, Workspace::Import, Workspace::Import),
-            (false, true, Workspace::Import, Workspace::Import),
+            (false, false, Workspace::Edit, Workspace::Edit),
+            (true, false, Workspace::Edit, Workspace::Edit),
+            (false, true, Workspace::Edit, Workspace::Edit),
             (false, false, Workspace::Preview, Workspace::Preview),
         ] {
             let mut app = Studio::default();
@@ -776,7 +922,7 @@ mod tests {
         app.options.x += 2.;
         app.invalidate();
         app.rebuild();
-        click(&mut app, "Regenerate G-code");
+        click(&mut app, "Generate G-code");
         assert_ne!(original.gcode, app.export_commands().unwrap().gcode);
         app.options.x = -1000.;
         app.invalidate();
@@ -921,7 +1067,7 @@ mod tests {
         let history = app.undo.len();
         let snapshot = app.generate_commands().unwrap();
         let inspection_ptr = app.export_inspection.as_ref().unwrap() as *const ExportInspection;
-        for workspace in [Workspace::Import, Workspace::Preview, Workspace::Edit] {
+        for workspace in [Workspace::Preview, Workspace::Edit] {
             app.switch_workspace(workspace);
             assert_eq!(app.revision, revision);
             assert_eq!(app.undo.len(), history);
@@ -935,7 +1081,7 @@ mod tests {
         app.options.x = f64::NAN;
         app.invalidate();
         app.rebuild();
-        for workspace in [Workspace::Edit, Workspace::Import, Workspace::Preview] {
+        for workspace in [Workspace::Edit, Workspace::Preview] {
             app.switch_workspace(workspace);
             assert!(!app.can_generate());
             assert!(
@@ -972,7 +1118,8 @@ mod tests {
     #[test]
     fn leaving_edit_cancels_only_the_uncommitted_move_or_scale() {
         for scale in [false, true] {
-            for destination in [Workspace::Import, Workspace::Preview] {
+            {
+                let destination = Workspace::Preview;
                 let mut app = Studio::default();
                 app.add_mark(vec![Point::new(10., 10.), Point::new(22., 20.)], false)
                     .unwrap();
@@ -1054,7 +1201,7 @@ mod tests {
             let context = egui::Context::default();
             cyber::install(&context);
             let mut app = Studio::default();
-            for workspace in [Workspace::Edit, Workspace::Import, Workspace::Preview] {
+            for workspace in [Workspace::Edit, Workspace::Preview] {
                 app.switch_workspace(workspace);
                 let output = context.run(
                     egui::RawInput {

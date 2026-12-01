@@ -257,10 +257,10 @@ impl Simulation {
         self
     }
 
-    /// Ordered layout only: 1 mm/s, illustrative 3 mm lift, no machine commands.
-    pub fn from_layout(strokes: &[penplot::Stroke], bed: Point) -> Self {
+    /// Ordered layout at configured speeds, illustrative 3 mm lift, no machine commands.
+    pub fn from_layout(strokes: &[penplot::Stroke], profile: &Profile) -> Self {
         let mut result = Self {
-            bed,
+            bed: Point::new(profile.bed_x, profile.bed_y),
             moves: Vec::new(),
             duration: 0.,
             down_count: 0,
@@ -294,18 +294,30 @@ impl Simulation {
                     + (to.z - cursor.z).powi(2))
                 .sqrt();
                 if distance > 0. {
+                    let speed = match kind {
+                        Kind::Draw => profile.draw_speed,
+                        Kind::Travel => profile.travel_speed,
+                        Kind::Lift => profile.pen_up_speed,
+                        Kind::Lower => profile.pen_down_speed,
+                        Kind::Dwell => unreachable!(),
+                    };
+                    // Invalid profile values must not create a misleading animation.
+                    if !speed.is_finite() || speed <= 0. {
+                        return;
+                    }
+                    let seconds = distance / speed;
                     result.moves.push(Motion {
                         from: cursor,
                         to,
                         begin: result.duration,
-                        end: result.duration + distance,
+                        end: result.duration + seconds,
                         line: index + 1,
                         source: 0..0,
                         kind,
                         color,
-                        feed: 60.,
+                        feed: speed * 60.,
                     });
-                    result.duration += distance;
+                    result.duration += seconds;
                     if kind == Kind::Draw {
                         result.down_count += 1;
                     }
@@ -408,6 +420,41 @@ mod tests {
     }
     fn near(a: f64, b: f64) {
         assert!((a - b).abs() < 1e-8, "{a} != {b}");
+    }
+
+    #[test]
+    fn layout_uses_each_configured_speed_without_emitting_machine_commands() {
+        let strokes = vec![
+            penplot::Stroke {
+                points: vec![Point::new(10., 10.), Point::new(20., 10.)],
+                layer: "Ink:#000000".into(),
+                group: 0,
+                closed: false,
+                filled: false,
+            },
+            penplot::Stroke {
+                points: vec![Point::new(30., 10.), Point::new(50., 10.)],
+                layer: "Ink:#000000".into(),
+                group: 1,
+                closed: false,
+                filled: false,
+            },
+        ];
+        let mut profile = Profile::for_machine(penplot::MachinePreset::BambuP1s);
+        let initial = Simulation::from_layout(&strokes, &profile);
+        profile.draw_speed *= 2.;
+        profile.travel_speed *= 2.;
+        profile.pen_up_speed *= 2.;
+        profile.pen_down_speed *= 2.;
+        let faster = Simulation::from_layout(&strokes, &profile);
+        near(faster.duration * 2., initial.duration);
+        assert_eq!(faster.moves.len(), initial.moves.len());
+        for (a, b) in faster.moves.iter().zip(&initial.moves) {
+            assert_eq!(a.from, b.from);
+            assert_eq!(a.to, b.to);
+            near(a.feed, b.feed * 2.);
+        }
+        assert!(profile.export_blocker().is_some());
     }
 
     #[test]

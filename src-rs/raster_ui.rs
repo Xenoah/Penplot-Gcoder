@@ -21,6 +21,7 @@ struct Draft {
     completed: Option<u64>,
     preview: Option<Imported>,
     preview_routes: Vec<Stroke>,
+    view: Camera,
     error: Option<String>,
     worker: Option<(u64, mpsc::Receiver<TraceResult>)>,
 }
@@ -45,6 +46,7 @@ impl Draft {
             completed: None,
             preview: None,
             preview_routes: Vec::new(),
+            view: Camera::default(),
             error: None,
             worker: None,
         }
@@ -219,7 +221,11 @@ impl RasterImport {
                 }});
                 ui.small("One editable layer per color. Export colors writes separate pen passes with shared paper coordinates.");
             }
-            preview_outlines(ui, &draft.preview_routes);
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Reset image view").clicked() { draft.view = Camera::default(); }
+                ui.small(format!("{:.0}% · Wheel: zoom · Drag: pan", draft.view.zoom * 100.));
+            });
+            preview_outlines(ui, &draft.preview_routes, &mut draft.view);
         });
         ui.separator();
         let (add, cancel) = ui
@@ -405,15 +411,34 @@ pub(super) fn raster_fill_controls(
     }
 }
 
-fn preview_outlines(ui: &mut egui::Ui, strokes: &[Stroke]) {
-    let (rect, painter) = ui.allocate_painter(
-        Vec2::new(ui.available_width().clamp(100.0, 680.0), 210.0),
-        Sense::hover(),
+fn preview_outlines(ui: &mut egui::Ui, strokes: &[Stroke], view: &mut Camera) -> Rect {
+    let (response, painter) = ui.allocate_painter(
+        Vec2::new(ui.available_width().max(100.0), 260.0),
+        Sense::click_and_drag(),
     );
-    let rect = rect.rect;
+    let rect = response.rect;
+    let painter = painter.with_clip_rect(rect.intersect(ui.clip_rect()));
+    if let Some(pointer) = response.hover_pos() {
+        let factor = ui.input_mut(|i| {
+            let scroll = i.smooth_scroll_delta.y;
+            i.smooth_scroll_delta = Vec2::ZERO;
+            i.raw_scroll_delta = Vec2::ZERO;
+            (scroll / 450.).exp() * i.zoom_delta()
+        });
+        if factor.is_finite() && factor > 0. {
+            let zoom = (view.zoom * factor).clamp(0.25, 32.);
+            view.shift = pointer
+                - rect.center()
+                - (pointer - rect.center() - view.shift) * (zoom / view.zoom);
+            view.zoom = zoom;
+        }
+    }
+    if response.dragged() {
+        view.shift += response.drag_delta();
+    }
     painter.rect_filled(rect, 4.0, PAPER);
     if strokes.is_empty() {
-        return;
+        return rect;
     }
     let (mut minx, mut miny, mut maxx, mut maxy) = (
         f64::INFINITY,
@@ -431,7 +456,8 @@ fn preview_outlines(ui: &mut egui::Ui, strokes: &[Stroke]) {
     let midy = (miny + maxy) * 0.5;
     let scale = (f64::from(rect.width() - 16.0) / (maxx - minx).max(1e-9))
         .min(f64::from(rect.height() - 16.0) / (maxy - miny).max(1e-9));
-    let center = rect.center();
+    let scale = scale * f64::from(view.zoom);
+    let center = rect.center() + view.shift;
     for stroke in strokes {
         let ink = Ink::new(1.0f32, route_color(&stroke.layer));
         let mut coords: Vec<_> = stroke
@@ -446,6 +472,7 @@ fn preview_outlines(ui: &mut egui::Ui, strokes: &[Stroke]) {
         }
         painter.add(egui::Shape::line(coords, ink));
     }
+    rect
 }
 
 #[cfg(test)]
@@ -457,6 +484,84 @@ mod tests {
             name: name.into(),
             artwork: Artwork::default(),
         }
+    }
+
+    #[test]
+    fn import_wheel_zoom_is_cursor_anchored_clipped_and_keeps_trace_current() {
+        let mut draft = Draft::new("zoom.png".into(), ImportOptions::default());
+        draft.accept(0, Ok(demo("zoom")));
+        draft.preview_routes = vec![Stroke {
+            points: vec![Point::new(0., 0.), Point::new(100., 100.)],
+            layer: "Ink:#000000".into(),
+            closed: false,
+            filled: false,
+            group: 0,
+        }];
+        let ctx = egui::Context::default();
+        let frame = |draft: &mut Draft, events| {
+            let mut rect = Rect::NOTHING;
+            let output = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(600., 500.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        rect = preview_outlines(ui, &draft.preview_routes, &mut draft.view);
+                    });
+                },
+            );
+            (rect, output)
+        };
+        let (rect, _) = frame(&mut draft, vec![]);
+        let pointer = rect.center() + Vec2::new(70., -20.);
+        let before = (pointer - rect.center() - draft.view.shift) / draft.view.zoom;
+        let (rect, output) = frame(
+            &mut draft,
+            vec![
+                egui::Event::PointerMoved(pointer),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0., 120.),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert!(draft.view.zoom > 1.);
+        let after = (pointer - rect.center() - draft.view.shift) / draft.view.zoom;
+        assert!((before - after).length() < 0.001);
+        assert!(draft.can_add());
+        assert_eq!(draft.revision, 0);
+        for shape in output
+            .shapes
+            .iter()
+            .filter(|s| matches!(s.shape, egui::Shape::Path(_)))
+        {
+            assert!(rect.contains_rect(shape.clip_rect));
+        }
+        let zoom = draft.view.zoom;
+        let _ = frame(
+            &mut draft,
+            vec![
+                egui::Event::PointerMoved(Pos2::new(300., 450.)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: Vec2::new(0., 120.),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert_eq!(draft.view.zoom, zoom);
+        draft.invalidate();
+        draft.accept(1, Ok(demo("updated")));
+        assert_eq!(draft.view.zoom, zoom);
+        assert_eq!(
+            Draft::new("next.png".into(), ImportOptions::default())
+                .view
+                .zoom,
+            1.
+        );
     }
 
     #[test]
@@ -506,7 +611,7 @@ mod tests {
         let (_sender, receiver) = mpsc::channel::<ImportReport>();
         app.import_task = Some(receiver);
         app.raster_import.extend([PathBuf::from("queued.png")]);
-        app.switch_workspace(Workspace::Import);
+        app.switch_workspace(Workspace::Edit);
         let ctx = egui::Context::default();
         let _ = ctx.run(egui::RawInput::default(), |ctx| app.update_ui(ctx));
         assert!(app.raster_import.draft.is_none());
@@ -524,10 +629,10 @@ mod tests {
         draft.accept(0, Ok(demo("retained")));
         app.raster_import.draft = Some(draft);
         for workspace in [
-            Workspace::Import,
+            Workspace::Edit,
             Workspace::Edit,
             Workspace::Preview,
-            Workspace::Import,
+            Workspace::Edit,
         ] {
             app.switch_workspace(workspace);
             let draft = app.raster_import.draft.as_ref().unwrap();

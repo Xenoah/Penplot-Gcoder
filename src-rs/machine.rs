@@ -219,6 +219,7 @@ impl Profile {
             k9_start_gcode: Some(K9StartGcode::default()),
             travel_speed: 40.0,
             draw_speed: 30.0,
+            pen_down_speed: 1.0,
             liftup_delay: 30,
             k9_lift_mm: Some(2.0),
             ..Self::default()
@@ -236,6 +237,8 @@ impl Profile {
             },
             aries_job: (preset == MachinePreset::VoxelabAries).then(crate::AriesJob::default),
             machine_preset: Some(preset),
+            draw_speed: 15.0,
+            pen_down_speed: 1.0,
             bed_x: size,
             bed_y: size,
             max_z: size,
@@ -245,6 +248,13 @@ impl Profile {
             pen_down_z: 0.0,
             ..Self::default()
         }
+    }
+
+    /// The preset percentages use the configured XY travel and Z lift speeds
+    /// as separate 100% references, never the printer's advertised maximum.
+    pub fn reset_speed_ratios(&mut self) {
+        self.draw_speed = self.travel_speed * 0.75;
+        self.pen_down_speed = self.pen_up_speed * 0.5;
     }
 
     /// Effective clearance, expressed from machine zero including its common offset.
@@ -1072,7 +1082,7 @@ mod tests {
         assert_eq!(k9.travel_speed, 40.0);
         assert_eq!(k9.draw_speed, 30.0);
         assert_eq!(k9.pen_up_speed, default.pen_up_speed);
-        assert_eq!(k9.pen_down_speed, default.pen_down_speed);
+        assert_eq!(k9.pen_down_speed, default.pen_up_speed * 0.5);
         let (legacy, _) = Profile::from_json(include_str!("../profiles/printers/K9.json")).unwrap();
         assert_eq!(legacy.travel_speed, default.travel_speed);
         let (native, _) = Profile::from_json(&serde_json::to_string(&default).unwrap()).unwrap();

@@ -37,7 +37,7 @@ fn cold_job_is_centered_and_has_no_heating_extrusion_or_unrequested_homing() {
             .contains("M603 MINX-15.000 MAXX15.000 MINY-10.000 MAXY10.000 Z16.000 T0\n")
     );
     assert!(job.gcode.contains("G1 X-15.000 Y-10.000 F1200.000"));
-    assert!(job.gcode.contains("G1 X15.000 Y10.000 F600.000"));
+    assert!(job.gcode.contains("G1 X15.000 Y10.000 F900.000"));
     for line in job.gcode.lines().filter(|l| !l.starts_with(';')) {
         let command = line.split_ascii_whitespace().next().unwrap_or("");
         assert!(

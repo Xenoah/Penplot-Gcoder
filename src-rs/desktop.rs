@@ -456,7 +456,7 @@ impl Studio {
         if paths.is_empty() {
             return;
         }
-        self.switch_workspace(Workspace::Import);
+        self.switch_workspace(Workspace::Edit);
         if self.import_task.is_some() || self.raster_import.is_busy() {
             self.status = "An import is already in progress; try again when it finishes.".into();
             return;
@@ -1370,6 +1370,29 @@ impl Studio {
         changed |= number(ui, "Pen down (mm/s)", &mut profile.pen_down_speed, 0.1);
         changed |= number(ui, "Draw (mm/s)", &mut profile.draw_speed, 0.5);
         changed |= number(ui, "Travel (mm/s)", &mut profile.travel_speed, 0.5);
+        if profile.travel_speed > 0. && profile.pen_up_speed > 0. {
+            ui.small(format!(
+                "Travel 100% · Print {:.0}%\nLift 100% · Lower {:.0}%",
+                profile.draw_speed / profile.travel_speed * 100.,
+                profile.pen_down_speed / profile.pen_up_speed * 100.
+            ));
+        }
+        ui.small(if self.japanese {
+            "XYの基準＝Travel、Zの基準＝上昇速度。入力したmm/sをそのままG-codeに使用します。機械の最高速度に対する比率ではありません。"
+        } else {
+            "XY reference: Travel. Z reference: Lift. The mm/s above go directly into G-code; percentages are not hardware limits."
+        });
+        if ui
+            .button(if self.japanese {
+                "速度比率を100 / 100 / 50 / 75%に戻す"
+            } else {
+                "Reset ratios: Travel 100 / Lift 100 / Lower 50 / Print 75%"
+            })
+            .clicked()
+        {
+            profile.reset_speed_ratios();
+            changed = true;
+        }
         if profile.machine_preset == Some(MachinePreset::VoxelabAries) {
             ui.small("Aries: G4 dwell is not emitted.");
         } else {
@@ -2709,7 +2732,7 @@ mod tests {
             .unwrap();
         app.rebuild();
         assert!(app.output.is_some());
-        for workspace in [Workspace::Edit, Workspace::Import, Workspace::Preview] {
+        for workspace in [Workspace::Edit, Workspace::Edit, Workspace::Preview] {
             app.switch_workspace(workspace);
             draw_frame(&mut app);
         }

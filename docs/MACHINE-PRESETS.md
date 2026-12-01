@@ -39,3 +39,7 @@ penplot check --profile aries.json example.svg
 ---
 
 Both height fields are absolute millimetres from the same active/homed Z=0. Keep the common offset at zero if you enter final commanded heights. P1S is layout-only; Aries is experimental and starts with unmeasured Z; the K9 preset is unchanged. The app writes files only and never connects to a printer. Aries files may include explicit optional homing/parking; no heating or extrusion is emitted.
+
+## v0.20.0 新規プリセットの速度比率
+
+Travel 100%・上昇100%・下降50%・Print 75%。XYはTravel、Zは上昇のmm/sを100%とします。K9は40 / 2 / 1 / 30 mm/s、P1SとAriesは20 / 2 / 1 / 15 mm/sです。最高速度の指定ではなく、従来のTravel・上昇の初期値を基準にしています。旧プロジェクト・保存済みプロファイルの速度は変更しません。各速度欄のmm/sは追加の倍率をかけず、生成時にmm/minへ変換します。

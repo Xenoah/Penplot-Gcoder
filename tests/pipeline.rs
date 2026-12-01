@@ -745,7 +745,7 @@ fn k9_cli_exports_wait_then_vertical_lift_before_curved_travel() {
     assert!(curve.contains(&format!("G1 X10.000 Y10.000 F1800.000\n{lift}")));
     assert!(curve.ends_with(lift));
     let between = curve.split(lift).nth(1).unwrap();
-    let to_next = between.split("G1 Z1.450 F120.000\n").next().unwrap();
+    let to_next = between.split("G1 Z1.450 F60.000\n").next().unwrap();
     assert!(
         to_next.lines().count() > 1
             && to_next

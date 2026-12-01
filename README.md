@@ -2,6 +2,20 @@
 
 SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
+## v0.20.0: Editへの取り込み統合と速度反映
+
+ImportをEditへ統合。画像プレビューはホイールで拡大、ドラッグで移動できます。変更後は **G-CODE生成** が点滅し、生成 → プレビュー → Exportへ進みます。レイアウト確認も設定速度で再生します。新規プリセットはTravel 100%・上昇100%・下降50%・Print 75%です。
+
+[Windows x64 ZIP v0.20.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.20.0/Penplot-Gcoder-v0.20.0-Windows-x64.zip) | [操作ガイド](docs/WORKSPACE.ja.md) | [Release notes](docs/releases/v0.20.0.md)
+
+以下は **v0.20.0のLinux実アプリ** の画面です。P1Sの実機出力は引き続き未対応、Ariesは描画Z・退避Zの実測が必要です。保存済みの速度・校正値は変更しません。
+
+![v0.20.0 Linux Edit内の取り込み・ホイールズーム](docs/screenshots/studio-v0.20.0-linux-import.png)
+
+![v0.20.0 Linux G-code Preview](docs/screenshots/studio-v0.20.0-linux-preview.png)
+
+[実画面と確認記録](docs/screenshots/v0.20.0-capture.md)
+
 ## v0.19.0: ネオンのサイバーパンクUI
 
 深いネイビーにシアンとマゼンタの光、角張ったパネル、グリッド背景を組み合わせた新しい操作画面です。選択中のタブと主ボタンを強調し、G-code再生では発光するペン位置と現在行を追えます。上部の **演出 / Motion FX** で装飾アニメーションを切り替えられます。

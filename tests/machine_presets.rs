@@ -57,6 +57,8 @@ fn bambu_export_gate_survives_profile_renaming_and_valid_abs_z_values() {
 fn legacy_aries_keeps_absolute_targets_and_no_startup_or_dwell() {
     let mut p = Profile::for_machine(MachinePreset::VoxelabAries);
     p.aries_job = None;
+    p.draw_speed = 10.0; // saved pre-ratio profile values
+    p.pen_down_speed = 2.0;
     p.origin = penplot::Origin::LeftBottom;
     p.pen_down_z = 2.0;
     p.pen_up_z = 6.0;
@@ -182,4 +184,22 @@ fn smooth_travel_does_not_bypass_preset_export_z_or_dwell_limits() {
             .unwrap_err()
             .contains("G4")
     );
+}
+
+#[test]
+fn preset_speed_percentages_and_saved_custom_values_survive_roundtrip() {
+    for profile in [
+        Profile::k9(),
+        Profile::for_machine(MachinePreset::BambuP1s),
+        Profile::for_machine(MachinePreset::VoxelabAries),
+    ] {
+        assert_eq!(profile.draw_speed, profile.travel_speed * 0.75);
+        assert_eq!(profile.pen_down_speed, profile.pen_up_speed * 0.5);
+        let mut customized = profile;
+        customized.draw_speed = 9.3;
+        customized.pen_down_speed = 0.7;
+        let (restored, _) =
+            Profile::from_json(&serde_json::to_string(&customized).unwrap()).unwrap();
+        assert_eq!(customized, restored);
+    }
 }
