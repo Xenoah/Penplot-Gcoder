@@ -468,6 +468,11 @@ impl Studio {
 
     fn inspect_layout(&mut self) {
         if self.can_inspect_layout() {
+            if let Err(error) = self.profile.check_layout(&self.planned) {
+                self.status = error.clone();
+                self.error = Some(error);
+                return;
+            }
             self.export_inspection = Some(ExportInspection::from_layout(
                 self.revision,
                 &self.planned,
@@ -758,7 +763,7 @@ mod tests {
                 profile: Profile::for_machine(preset),
                 ..Default::default()
             };
-            app.add_mark(vec![Point::new(10., 10.), Point::new(20., 20.)], false)
+            app.add_mark(vec![Point::new(30., 30.), Point::new(40., 40.)], false)
                 .unwrap();
             assert!(!app.can_inspect_layout());
             app.rebuild();
@@ -779,6 +784,29 @@ mod tests {
                 app.revision
             );
         }
+    }
+
+    #[test]
+    fn p1s_layout_button_rejects_exclusion_then_allows_repositioned_artwork() {
+        let mut app = Studio {
+            profile: Profile::for_machine(MachinePreset::BambuP1s),
+            ..Default::default()
+        };
+        app.add_mark(vec![Point::new(0., 40.), Point::new(30., 0.)], false)
+            .unwrap();
+        app.rebuild();
+        app.inspect_layout();
+        assert_eq!(app.workspace, Workspace::Edit);
+        assert!(app.export_inspection.is_none());
+        assert!(app.status.contains("excluded area"));
+        app.options.x = 50.;
+        app.options.y = 50.;
+        app.invalidate();
+        app.rebuild();
+        app.inspect_layout();
+        assert_eq!(app.workspace, Workspace::Preview);
+        assert!(app.export_inspection.as_ref().unwrap().layout_only);
+        assert!(!app.can_export());
     }
 
     #[test]

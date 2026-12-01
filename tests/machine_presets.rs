@@ -20,7 +20,15 @@ fn named_presets_round_trip_and_default_heights_are_not_commandable() {
         (MachinePreset::VoxelabAries, 200.0),
     ] {
         let p = Profile::for_machine(preset);
-        assert_eq!((p.bed_x, p.bed_y, p.max_z), (size, size, size));
+        assert_eq!((p.bed_x, p.bed_y), (size, size));
+        assert_eq!(
+            p.max_z,
+            if preset == MachinePreset::BambuP1s {
+                250.0
+            } else {
+                size
+            }
+        );
         assert_eq!((p.pen_down_z, p.pen_up_z), (0.0, 0.0));
         assert!(p.check_layout(&paths()).is_ok());
         let raw = serde_json::to_string(&p).unwrap();
@@ -152,7 +160,7 @@ fn cli_creates_presets_and_does_not_write_unapproved_machine_files() {
 #[test]
 fn smooth_travel_does_not_bypass_preset_export_z_or_dwell_limits() {
     let mut strokes = paths().to_vec();
-    strokes[0].points = vec![Point::new(5., 5.), Point::new(10., 10.)];
+    strokes[0].points = vec![Point::new(20., 5.), Point::new(25., 10.)];
     strokes.push(Stroke {
         points: vec![Point::new(30., 10.), Point::new(35., 5.)],
         ..strokes[0].clone()
@@ -202,4 +210,73 @@ fn preset_speed_percentages_and_saved_custom_values_survive_roundtrip() {
             Profile::from_json(&serde_json::to_string(&customized).unwrap()).unwrap();
         assert_eq!(customized, restored);
     }
+}
+
+#[test]
+fn p1s_sample_exclusion_rejects_points_crossings_closures_and_travel() {
+    let p = Profile::for_machine(MachinePreset::BambuP1s);
+    let make = |points: Vec<Point>| Stroke {
+        points,
+        ..paths()[0].clone()
+    };
+    assert!(
+        p.check_layout(&[make(vec![Point::new(10., 10.)])])
+            .unwrap_err()
+            .contains("excluded")
+    );
+    // Both endpoints are outside, but the segment cuts the excluded corner.
+    assert!(
+        p.check_layout(&[make(vec![Point::new(0., 40.), Point::new(30., 0.)])])
+            .is_err()
+    );
+    let mut around = make(vec![
+        Point::new(0., 40.),
+        Point::new(40., 40.),
+        Point::new(30., 0.),
+    ]);
+    p.check_layout(&[around.clone()]).unwrap();
+    around.closed = true;
+    assert!(p.check_layout(&[around]).is_err());
+    assert!(
+        p.check_layout(&[
+            make(vec![Point::new(0., 40.)]),
+            make(vec![Point::new(30., 0.)]),
+        ])
+        .is_err()
+    );
+    assert!(
+        p.check_layout(&[make(vec![Point::new(18., 10.), Point::new(18., 20.)])])
+            .is_err()
+    );
+    p.check_layout(&[make(vec![Point::new(18.001, 10.), Point::new(18.001, 20.)])])
+        .unwrap();
+}
+
+#[test]
+fn p1s_exclusion_tracks_offsets_and_saved_machine_identity_without_rewriting_values() {
+    let mut p = Profile::for_machine(MachinePreset::BambuP1s);
+    p.max_z = 256.; // old saved profile remains readable, not silently rewritten
+    p.offset_x = 5.;
+    p.offset_y = -3.;
+    p.origin = penplot::Origin::Center;
+    p.name = "Saved P1S".into();
+    let (loaded, _) = Profile::from_json(&serde_json::to_string(&p).unwrap()).unwrap();
+    assert_eq!(loaded, p);
+    assert_eq!(loaded.excluded_paper_area(), Some((-5., 3., 13., 31.)));
+    assert!(
+        loaded
+            .check_layout(&[Stroke {
+                points: vec![Point::new(10., 30.)],
+                ..paths()[0].clone()
+            }])
+            .is_err()
+    );
+    loaded.check_layout(&paths()).unwrap();
+    assert!(loaded.export_blocker().is_some());
+    assert!(Profile::k9().excluded_paper_area().is_none());
+    assert!(
+        Profile::for_machine(MachinePreset::VoxelabAries)
+            .excluded_paper_area()
+            .is_none()
+    );
 }

@@ -1246,6 +1246,16 @@ impl Studio {
         changed |= number(ui, "Bed X (mm)", &mut profile.bed_x, 0.5);
         changed |= number(ui, "Bed Y (mm)", &mut profile.bed_y, 0.5);
         changed |= number(ui, "Maximum Z (mm)", &mut profile.max_z, 0.1);
+        if profile.excluded_paper_area().is_some() {
+            ui.colored_label(
+                WARN,
+                if self.japanese {
+                    "P1S除外領域：左手前18 × 28 mm。描画・空走とも通過できません。"
+                } else {
+                    "P1S exclusion: front-left 18 × 28 mm. Draw and travel paths must stay outside."
+                },
+            );
+        }
         egui::ComboBox::from_id_salt("origin")
             .width(ui.available_width().min(200.0))
             .selected_text(match profile.origin {
@@ -2251,6 +2261,33 @@ impl Studio {
                 0.0,
                 Ink::new(1.5f32, Color32::from_rgb(66, 143, 118)),
                 egui::StrokeKind::Inside,
+            );
+        }
+        if let Some(area) = self.profile.excluded_paper_area()
+            && [area.0, area.1, area.2, area.3]
+                .into_iter()
+                .all(f64::is_finite)
+        {
+            let excluded = map.rect(area);
+            let warning = painter.with_clip_rect(base.intersect(paper_rect));
+            warning.rect_filled(
+                excluded,
+                0.,
+                Color32::from_rgba_unmultiplied(255, 109, 50, 75),
+            );
+            warning.rect_stroke(
+                excluded,
+                0.,
+                Ink::new(1.5f32, WARN),
+                egui::StrokeKind::Inside,
+            );
+            warning.line_segment(
+                [excluded.left_top(), excluded.right_bottom()],
+                Ink::new(1.5f32, WARN),
+            );
+            warning.line_segment(
+                [excluded.left_bottom(), excluded.right_top()],
+                Ink::new(1.5f32, WARN),
             );
         }
         // This is the machine origin expressed in physical bed coordinates, not the artwork origin.

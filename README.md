@@ -4,7 +4,7 @@ SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリン�
 
 ## v0.20.0: Editへの取り込み統合と速度反映
 
-ImportをEditへ統合。画像プレビューはホイールで拡大、ドラッグで移動できます。変更後は **G-CODE生成** が点滅し、生成 → プレビュー → Exportへ進みます。レイアウト確認も設定速度で再生します。新規プリセットはTravel 100%・上昇100%・下降50%・Print 75%です。
+ImportをEditへ統合。画像プレビューはホイールで拡大、ドラッグで移動できます。変更後は **G-CODE生成** が点滅し、生成 → プレビュー → Exportへ進みます。レイアウト確認も設定速度で再生します。新規プリセットはTravel 100%・上昇100%・下降50%・Print 75%です。P1Sの提供G-codeからXY範囲・Z上限250 mm・左手前18×28 mmの除外領域を反映し、描画・空走の通過を検出します。
 
 [Windows x64 ZIP v0.20.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.20.0/Penplot-Gcoder-v0.20.0-Windows-x64.zip) | [操作ガイド](docs/WORKSPACE.ja.md) | [Release notes](docs/releases/v0.20.0.md)
 
@@ -13,6 +13,8 @@ ImportをEditへ統合。画像プレビューはホイールで拡大、ドラ�
 ![v0.20.0 Linux Edit内の取り込み・ホイールズーム](docs/screenshots/studio-v0.20.0-linux-import.png)
 
 ![v0.20.0 Linux G-code Preview](docs/screenshots/studio-v0.20.0-linux-preview.png)
+
+![v0.20.0 Linux P1Sの範囲と除外領域](docs/screenshots/studio-v0.20.0-linux-p1s.png)
 
 [実画面と確認記録](docs/screenshots/v0.20.0-capture.md)
 

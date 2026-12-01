@@ -241,7 +241,11 @@ impl Profile {
             pen_down_speed: 1.0,
             bed_x: size,
             bed_y: size,
-            max_z: size,
+            max_z: if preset == MachinePreset::BambuP1s {
+                250.0 // printable_height in the supplied Bambu Studio P1S job
+            } else {
+                size
+            },
             // Equal zero is an explicit "unmeasured" state, not a commandable
             // tool position. Do not copy a K9 or illustrative gap.
             pen_up_z: 0.0,
@@ -386,6 +390,42 @@ impl Profile {
         )
     }
 
+    /// P1S cutter exclusion in paper coordinates, accounting for the pen offset.
+    /// This is a layout constraint, not a guarantee of clearance for a pen holder.
+    pub fn excluded_paper_area(&self) -> Option<(f64, f64, f64, f64)> {
+        (self.machine_preset == Some(MachinePreset::BambuP1s)).then_some((
+            -self.offset_x,
+            -self.offset_y,
+            18.0 - self.offset_x,
+            28.0 - self.offset_y,
+        ))
+    }
+
+    fn check_excluded_segment(&self, a: Point, b: Point) -> Result<(), String> {
+        let Some((x0, y0, x1, y1)) = self.excluded_paper_area() else {
+            return Ok(());
+        };
+        // Slab intersection catches crossings even when both endpoints are outside.
+        let (mut enter, mut leave) = (0.0_f64, 1.0_f64);
+        for (start, end, lo, hi) in [(a.x, b.x, x0, x1), (a.y, b.y, y0, y1)] {
+            let delta = end - start;
+            if delta == 0.0 {
+                if start < lo || start > hi {
+                    return Ok(());
+                }
+            } else {
+                let t0 = (lo - start) / delta;
+                let t1 = (hi - start) / delta;
+                enter = enter.max(t0.min(t1));
+                leave = leave.min(t0.max(t1));
+                if enter > leave {
+                    return Ok(());
+                }
+            }
+        }
+        Err("Path crosses the P1S excluded area (front-left 18 × 28 mm); move the artwork or adjust its order.".into())
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.version != SCHEMA {
             return Err(format!("Unsupported profile version {}", self.version));
@@ -484,6 +524,7 @@ impl Profile {
     pub fn check_layout(&self, strokes: &[Stroke]) -> Result<(), String> {
         self.validate()?;
         let mut remaining = MAX_POINTS;
+        let mut previous = None;
         for (index, stroke) in strokes.iter().enumerate() {
             remaining = remaining
                 .checked_sub(stroke.points.len().saturating_add(1))
@@ -491,6 +532,15 @@ impl Profile {
             for (point_index, &point) in stroke.points.iter().enumerate() {
                 self.command_point(point)
                     .map_err(|e| format!("Path {}, point {}: {e}", index + 1, point_index + 1))?;
+                self.check_excluded_segment(previous.unwrap_or(point), point)
+                    .map_err(|e| format!("Path {}: {e}", index + 1))?;
+                previous = Some(point);
+            }
+            if stroke.closed
+                && let (Some(last), Some(&first)) = (previous, stroke.points.first())
+            {
+                self.check_excluded_segment(last, first)?;
+                previous = Some(first);
             }
         }
         Ok(())

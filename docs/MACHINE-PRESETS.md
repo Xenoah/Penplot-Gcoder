@@ -5,7 +5,7 @@ Studio の **Edit → Printer & preset settings → MACHINE PROFILE → Load a m
 | 機種 | 公称造形範囲 (X × Y × Z) | Penplot-Gcoder |
 | --- | --- | --- |
 | EasyThreed K9 | このアプリの初期設定は 100 × 100 × 10 mm | 従来と同じ。[K9 ガイド](K9.md)を参照。 |
-| Bambu Lab P1S | 256 × 256 × 256 mm | **レイアウトのみ**。G-code のプレビュー・コピー・出力を停止。|
+| Bambu Lab P1S | XY 256 × 256 mm / 新規プリセットZ上限250 mm | **レイアウトのみ**。G-code のプレビュー・コピー・出力を停止。|
 | Voxelab Aries | 200 × 200 × 200 mm | **試験的 .gcode 出力**。実測した Z を設定してから出力。実機・純正ファームウェアでの実行は未検証。 |
 
 造形範囲はペン付きの安全な作業範囲ではありません。原点の位置・方向、治具やケーブル、ベッドの固定具などを確認し、実用範囲を設定してください。P1S と Aries の 0 mm / 0 mm は「Z 未設定」であって、指令値ではありません。
@@ -22,6 +22,10 @@ Studio の **Edit → Printer & preset settings → MACHINE PROFILE → Load a m
 v0.18.0の新規プリセットは中心XY原点とFlashPrint形式の冷間ペンジョブを使用します。描画Zと退避Zは実測して設定してください。開始原点復帰と終了退避はそれぞれ既定で無効です。旧保存設定の原点・出力形式は自動変更しません。手順と機種固有命令、プレビューの対象外となる動作は[Aries操作ガイド](ARIES-PEN.ja.md)を参照してください。
 
 ## Bambu Lab P1S
+
+v0.20.0では提供されたBambu Studio 02.07.01.57のP1Sジョブを解析し、`printable_area`の256 mm角と`printable_height = 250`を新規プリセットへ反映しました。`bed_exclude_area`は左手前X=0〜18 / Y=0〜28 mmです。Editに橙色で表示し、描画線・閉じる線・既知の空走が境界を含めて通過するとレイアウト確認を停止します。XY補正にも追従します。保存済みのベッド寸法・Z上限・速度・校正値は書き換えません。
+
+添付は通常の樹脂造形ジョブで、開始・終了にはヒーター、押出、AMS交換、ノズル清掃、ベッド外への移動が含まれます。これらをペン用の開始・終了コードには移植していません。`M203 X500 Y500 Z20`、Travel 500 mm/sは造形側の上限・設定値であり、ペン付きの実測速度ではありません。新規ペンプリセットはTravel 20・上昇2・下降1・Print 15 mm/s（100 / 100 / 50 / 75%）を維持します。添付ファイル本体・形状・個人情報はリポジトリや配布ZIPに含めません。
 
 [Bambu Lab 公式クイックスタート](https://cdn1.bambulab.com/documentation/quick-start-59b0cefdc0fc4/P1S/English%20version-Quick%20Start%20Guide%20for%20P1S.pdf) の 256 mm 角は公称値です。[公式 Bambu Studio 機種設定](https://github.com/bambulab/BambuStudio/blob/master/resources/profiles/BBL/machine/Bambu%20Lab%20P1S%200.4%20nozzle.json) には除外領域があり、[通常の開始テンプレート](https://github.com/bambulab/BambuStudio/blob/master/resources/profiles/BBL/machine/Bambu%20Lab%20P1S%200.4%20nozzle%20template%20machine_start_gcode.json) はノズル・ベッド加熱、ホーミング、清掃、押出を含みます。そのテンプレートは取り込みません。ペンを付けた状態での安全な冷間原点復帰、実際に使える座標範囲、ファームウェアが受け付ける安全なジョブ形式が未検証のため、レイアウトの検討と保存のみです。単なる拡張子変更での実行や制限の回避は行わないでください。
 
