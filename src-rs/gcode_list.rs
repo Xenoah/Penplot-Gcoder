@@ -185,8 +185,13 @@ impl CommandList {
                                 font.clone(),
                                 if active {
                                     Color32::WHITE
+                                } else if gcode[self.lines[row].clone()]
+                                    .trim_start()
+                                    .starts_with(';')
+                                {
+                                    crate::cyber::MUTED
                                 } else {
-                                    ui.visuals().text_color()
+                                    crate::cyber::TEXT
                                 },
                             );
                         }

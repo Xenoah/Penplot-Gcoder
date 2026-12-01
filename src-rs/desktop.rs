@@ -20,6 +20,7 @@ use text_ui::TextDialog;
 mod object_edit;
 use object_edit::{ObjectContext, Selection};
 
+mod cyber;
 mod workspace;
 use workspace::{InspectorTab, Workspace};
 
@@ -42,10 +43,10 @@ fn main() {
     }
 }
 
-const ACCENT: Color32 = Color32::from_rgb(96, 224, 193);
+const ACCENT: Color32 = cyber::CYAN;
 const PAPER: Color32 = Color32::from_rgb(248, 248, 238);
 const BED: Color32 = Color32::from_rgb(186, 200, 204);
-const WARN: Color32 = Color32::from_rgb(255, 184, 108);
+const WARN: Color32 = cyber::YELLOW;
 const GRID: Color32 = Color32::from_rgb(226, 231, 219);
 const MAX_LAYER_COUNT: usize = 128;
 const MAX_UNDO_STATES: usize = 32;
@@ -240,7 +241,7 @@ impl Default for Studio {
 pub fn run() -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1240.0, 780.0])
+            .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([760.0, 560.0])
             .with_drag_and_drop(true),
         ..Default::default()
@@ -249,18 +250,7 @@ pub fn run() -> Result<(), String> {
         APP_NAME,
         options,
         Box::new(|cc| {
-            let mut visuals = egui::Visuals::dark();
-            visuals.panel_fill = Color32::from_rgb(26, 32, 40);
-            visuals.window_fill = Color32::from_rgb(30, 37, 45);
-            visuals.extreme_bg_color = Color32::from_rgb(15, 20, 26);
-            visuals.faint_bg_color = Color32::from_rgb(34, 44, 53);
-            visuals.selection.bg_fill = Color32::from_rgb(47, 104, 98);
-            visuals.selection.stroke = Ink::new(1.0f32, ACCENT);
-            cc.egui_ctx.set_visuals(visuals);
-            cc.egui_ctx.style_mut(|style| {
-                style.spacing.item_spacing = egui::vec2(8.0, 7.0);
-                style.spacing.button_padding = egui::vec2(8.0, 4.0);
-            });
+            cyber::install(&cc.egui_ctx);
             let japanese = install_system_font(&cc.egui_ctx);
             let mut app = Studio {
                 japanese,
@@ -347,15 +337,9 @@ impl Studio {
 
 impl Studio {
     fn header(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.add_space(5.0);
+        cyber::brand(ui);
+        ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
-            ui.heading(RichText::new(APP_NAME).strong().color(ACCENT));
-            ui.label(
-                RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
-                    .small()
-                    .weak(),
-            );
-            ui.separator();
             let busy = self.text_dialog.is_some()
                 || self.import_task.is_some()
                 || self.import_dialog.is_some()
@@ -411,6 +395,8 @@ impl Studio {
             {
                 self.help_open = true;
             }
+            ui.separator();
+            cyber::motion_control(ui, self.japanese);
         });
         ui.separator();
         self.workflow_bar(ui, ctx);
@@ -1020,7 +1006,7 @@ enum LayerAction {
 }
 
 fn section(ui: &mut egui::Ui, label: &str) {
-    ui.label(RichText::new(label).small().strong().color(ACCENT));
+    cyber::section(ui, label);
 }
 
 fn install_system_font(ctx: &egui::Context) -> bool {
@@ -2210,7 +2196,7 @@ impl Studio {
         let map = camera_map(&self.frame);
         let painter = painter.with_clip_rect(base);
         let paper_rect = map.rect((0.0, 0.0, bed_x, bed_y));
-        painter.rect_filled(base, 7.0, Color32::from_rgb(15, 21, 27));
+        cyber::stage(&painter, base);
         painter.rect_filled(
             paper_rect,
             0.0,
@@ -2229,6 +2215,7 @@ impl Studio {
             Ink::new(1.5f32, BED),
             egui::StrokeKind::Outside,
         );
+        cyber::corners(&painter, paper_rect.expand(7.), cyber::CYAN);
         let area = self.profile.effective_area();
         if [area.0, area.1, area.2, area.3]
             .into_iter()

@@ -1,4 +1,5 @@
 //! Read-only inspection and playback of the commands we actually emitted.
+use crate::cyber;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use penplot::{Output, Point, Profile};
 use std::path::PathBuf;
@@ -330,7 +331,7 @@ impl ExportInspection {
             }
         });
         let (response, painter) = ui.allocate_painter(
-            Vec2::new(ui.available_width(), 14.),
+            Vec2::new(ui.available_width(), 20.),
             Sense::click_and_drag(),
         );
         let rect = response.rect;
@@ -339,7 +340,7 @@ impl ExportInspection {
             self.timeline_rect = rect;
         }
         let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
-        painter.rect_filled(rect, 2., Color32::from_gray(50));
+        painter.rect_filled(rect, 0., cyber::BACKGROUND);
         if duration > 0. {
             let bin_width = duration / self.timeline.len().max(1) as f64;
             for (index, bin) in self.timeline.iter().enumerate() {
@@ -361,9 +362,10 @@ impl ExportInspection {
                 }
             }
             let x = rect.left() + rect.width() * (self.player.time / duration) as f32;
-            painter.line_segment(
+            cyber::glow_line(
+                &painter,
                 [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                Stroke::new(2.0f32, Color32::WHITE),
+                Color32::WHITE,
             );
             if (response.clicked() || response.dragged())
                 && let Some(pos) = response.interact_pointer_pos()
@@ -548,7 +550,7 @@ impl ExportInspection {
             self.view.shift += response.drag_delta();
         }
         let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
-        painter.rect_filled(rect, 5., Color32::from_rgb(37, 45, 52));
+        cyber::stage(&painter, rect);
         let bed = self.simulation.bed;
         let fit = ((rect.width() - 24.).max(1.) / bed.x as f32)
             .min((rect.height() - 24.).max(1.) / bed.y as f32);
@@ -587,7 +589,7 @@ impl ExportInspection {
         painter.add(egui::Shape::convex_polygon(
             corners.map(map).to_vec(),
             Color32::from_rgb(250, 249, 241),
-            Stroke::new(1.0f32, Color32::GRAY),
+            Stroke::new(1.0f32, cyber::CYAN.gamma_multiply(0.65)),
         ));
         let current = self.simulation.current(self.player.time);
         let show = |kind: Kind| kind != Kind::Travel || self.show_travel;
@@ -648,8 +650,7 @@ impl ExportInspection {
                     Stroke::new(1.0f32, Color32::from_gray(130)),
                 );
             }
-            painter.circle_filled(tip, 4.5, Color32::from_rgb(232, 72, 60));
-            painter.circle_stroke(tip, 5., Stroke::new(1.2f32, Color32::WHITE));
+            cyber::pen_target(&painter, tip, self.player.playing);
         }
         painter.text(
             rect.left_top() + Vec2::new(8., 6.),
@@ -667,7 +668,7 @@ impl ExportInspection {
                 }
             ),
             egui::FontId::proportional(11.),
-            Color32::from_rgb(173, 198, 207),
+            cyber::MUTED,
         );
     }
 }

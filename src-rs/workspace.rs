@@ -109,10 +109,7 @@ impl Studio {
     pub(super) fn workflow_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.horizontal_wrapped(|ui| {
             for workspace in [Workspace::Import, Workspace::Edit, Workspace::Preview] {
-                if ui
-                    .selectable_label(self.workspace == workspace, workspace.label())
-                    .clicked()
-                {
+                if cyber::tab(ui, self.workspace == workspace, workspace.label()).clicked() {
                     self.switch_workspace(workspace);
                 }
             }
@@ -138,12 +135,9 @@ impl Studio {
             let enabled = !matches!(action, WorkflowAction::Wait(_) | WorkflowAction::Blocked);
             let response = ui.add_enabled(
                 enabled,
-                egui::Button::new(
-                    RichText::new(label)
-                        .strong()
-                        .color(Color32::from_rgb(15, 35, 32)),
-                )
-                .fill(ACCENT),
+                egui::Button::new(RichText::new(label).strong().color(cyber::BACKGROUND))
+                    .fill(ACCENT)
+                    .min_size(Vec2::new(148., 30.)),
             );
             if response.clicked() {
                 match action {
@@ -319,7 +313,22 @@ impl Studio {
                         && self.layers.is_empty()
                         && !self.raster_import.is_busy()
                     {
-                        ui.heading("Start your drawing");
+                        ui.label(
+                            RichText::new(if self.japanese {
+                                "線から、動きへ。"
+                            } else {
+                                "TURN LINES INTO MOTION."
+                            })
+                            .size(25.)
+                            .strong()
+                            .color(cyber::TEXT),
+                        );
+                        ui.label(
+                            RichText::new("01 IMPORT   /   02 EDIT   /   03 G-CODE")
+                                .monospace()
+                                .size(11.)
+                                .color(cyber::CYAN),
+                        );
                         ui.horizontal_wrapped(|ui| {
                             if ui.button("Add artwork…").clicked() {
                                 self.select_files(ctx);
@@ -337,6 +346,14 @@ impl Studio {
     }
 
     fn active_profile_summary(&mut self, ui: &mut egui::Ui) {
+        cyber::section(
+            ui,
+            if self.japanese {
+                "MACHINE / 機械"
+            } else {
+                "MACHINE / PROFILE"
+            },
+        );
         // Derive both labels from the current saved profile, never from a stale
         // combo-box selection or a filename. Unknown/custom hardware stays explicit.
         let printer = match self.profile.machine_preset {
@@ -700,6 +717,7 @@ mod tests {
             .unwrap();
         app.rebuild();
         let ctx = egui::Context::default();
+        cyber::install(&ctx);
         let frame = |app: &mut Studio, events| {
             ctx.run(
                 egui::RawInput {
@@ -745,6 +763,12 @@ mod tests {
         click(&mut app, "Generate G-code");
         assert_eq!(app.workspace, Workspace::Preview);
         let original = app.export_commands().unwrap();
+        let revision = app.revision;
+        assert!(cyber::motion_enabled(&ctx));
+        click(&mut app, "Motion FX");
+        assert!(!cyber::motion_enabled(&ctx));
+        assert_eq!(app.revision, revision);
+        assert!(Arc::ptr_eq(&original, &app.export_commands().unwrap()));
         app.switch_workspace(Workspace::Edit);
         click(&mut app, "Review G-code");
         assert_eq!(app.workspace, Workspace::Preview);
@@ -1028,6 +1052,7 @@ mod tests {
             let (left, right) = dock_widths(width);
             assert!(width - left - right >= 400.);
             let context = egui::Context::default();
+            cyber::install(&context);
             let mut app = Studio::default();
             for workspace in [Workspace::Edit, Workspace::Import, Workspace::Preview] {
                 app.switch_workspace(workspace);

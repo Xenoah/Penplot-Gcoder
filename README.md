@@ -2,6 +2,20 @@
 
 SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
+## v0.19.0: ネオンのサイバーパンクUI
+
+深いネイビーにシアンとマゼンタの光、角張ったパネル、グリッド背景を組み合わせた新しい操作画面です。選択中のタブと主ボタンを強調し、G-code再生では発光するペン位置と現在行を追えます。上部の **演出 / Motion FX** で装飾アニメーションを切り替えられます。
+
+[Windows x64 ZIP v0.19.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.19.0/Penplot-Gcoder-v0.19.0-Windows-x64.zip) | [操作ガイド](docs/WORKSPACE.ja.md) | [Release notes](docs/releases/v0.19.0.md)
+
+以下は **v0.19.0のLinux実アプリ** を直接撮影した画面です。紙面とインク色は保持し、Generate → Preview → Export、機械設定、保存形式、生成G-codeは従来どおりです。WindowsのネイティブGUIと実機運転は未検証です。
+
+![v0.19.0 Linux Edit: ネオンの操作画面](docs/screenshots/studio-v0.19.0-linux-edit.png)
+
+![v0.19.0 Linux G-code Preview: ペン位置・現在行・タイムライン](docs/screenshots/studio-v0.19.0-linux-preview.png)
+
+[実画面の撮影・操作確認記録](docs/screenshots/v0.19.0-capture.md)
+
 ## v0.18.1: AirRunを廃止、通常描画に統一
 
 AirRunの切り替え、専用G-code、空走専用の時間表示を削除しました。**Generate → Preview → Export** で、常に設定した描画Zを使うファイルを生成します。色別出力も同じです。旧CLIの `--air-run` は廃止のエラーで停止し、ファイルを作りません。保存済みの図形・機械設定は保持し、再読込後はGenerateから始めます。
