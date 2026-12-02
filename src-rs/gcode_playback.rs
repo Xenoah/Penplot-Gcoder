@@ -147,7 +147,13 @@ impl Simulation {
             let mut words = code.split_ascii_whitespace();
             let command = words.next().unwrap_or("");
             // Only modes and planner settings emitted by this application's validated generator.
-            if matches!(command, "G21" | "G90" | "M201" | "M203" | "M204" | "M84") {
+            if matches!(command, "G21" | "G90" | "M84") {
+                if words.next().is_some() {
+                    return result.reject(index + 1);
+                }
+                continue;
+            }
+            if matches!(command, "M201" | "M203" | "M204") {
                 continue;
             }
             if !matches!(command, "G1" | "G4") {

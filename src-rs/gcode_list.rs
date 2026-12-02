@@ -45,6 +45,14 @@ impl CommandList {
         }
     }
 
+    pub(super) fn len(&self) -> usize {
+        self.lines.len()
+    }
+
+    pub(super) fn source<'a>(&self, text: &'a str, line: usize) -> &'a str {
+        &text[self.lines[line - 1].clone()]
+    }
+
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -53,7 +61,8 @@ impl CommandList {
         accent: Color32,
         playing: bool,
         height: f32,
-    ) {
+    ) -> Option<usize> {
+        let mut selected = None;
         let top = ui.cursor().top();
         ui.horizontal_wrapped(|ui| {
             ui.strong("G-code");
@@ -149,10 +158,13 @@ impl CommandList {
                             self.visible = rows.clone();
                         }
                         for row in rows {
-                            let (rect, _) = ui.allocate_exact_size(
+                            let (rect, response) = ui.allocate_exact_size(
                                 Vec2::new(content_width, row_height),
-                                Sense::hover(),
+                                Sense::click(),
                             );
+                            if response.clicked() {
+                                selected = Some(row + 1);
+                            }
                             let active = current == Some(row);
                             if active {
                                 ui.painter()
@@ -203,5 +215,6 @@ impl CommandList {
         {
             self.viewport = output.inner_rect;
         }
+        selected
     }
 }

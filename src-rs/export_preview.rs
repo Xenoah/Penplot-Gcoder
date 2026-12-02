@@ -6,6 +6,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 #[path = "gcode_list.rs"]
 mod command_list;
+#[path = "machine_commands.rs"]
+mod machine_commands;
+use machine_commands::MachineCommands;
 #[path = "gcode_playback.rs"]
 mod playback;
 use command_list::CommandList;
@@ -18,7 +21,7 @@ pub(super) fn tr(japanese: bool, text: &'static str) -> &'static str {
     }
     match text {
         "Bambu Lab P1S is layout-only: raw G-code export is not enabled until cold homing and job compatibility are verified." => {
-            "P1S：冷間原点復帰とジョブ形式が未検証のため、実機用G-codeは未対応です。経路のみ確認できます。"
+            "P1S：実機用G-codeは未対応です。経路確認後にペンCAM用の実寸SVGを保存できます。"
         }
         "Enter measured Draw Z and Clearance Z before exporting for Voxelab Aries." => {
             "Aries：プリンター設定で実測した描画Zと退避Zを入力すると、G-CODE生成が使えます。"
@@ -26,6 +29,27 @@ pub(super) fn tr(japanese: bool, text: &'static str) -> &'static str {
         "Layout route preview - no G-code" => "レイアウト経路プレビュー（G-codeなし）",
         "Exported plot G-code" => "保存済み描画G-code",
         "Generated plot G-code" => "生成済み描画G-code",
+        "Unknown" => "不明",
+        "Up" => "上げ",
+        "Down" => "下げ",
+        "Intermediate Z" => "中間Z",
+        "Command targets at line" => "指令状態・行",
+        "Command state unavailable" => "未対応の指令・状態不明",
+        "No machine commands to inspect" => "機械指令なし",
+        "Pen target" => "ペン目標",
+        "Print fan" => "造形ファン",
+        "Nozzle target" => "ノズル目標",
+        "Bed target" => "ベッド目標",
+        "Last home/park command" => "直近の原点復帰・退避指令",
+        "Absolute XYZ" => "絶対座標",
+        "Motors" => "モーター",
+        "Preset" => "設定",
+        "Home" => "原点復帰",
+        "Park" => "終了退避",
+        "Planner preamble" => "開始指令",
+        "File commands only. Unknown means no established target. No live printer connection." => {
+            "ファイルに記録された指令です。指令から判定できない項目は不明と表示します。実機との通信は行いません。"
+        }
         "Pause" => "一時停止",
         "Play" => "再生",
         "Start" => "先頭",
@@ -48,7 +72,7 @@ pub(super) fn tr(japanese: bool, text: &'static str) -> &'static str {
         }
         "Layout route (illustrative)" => "レイアウト経路（模式表示）",
         "Generated plot" => "生成済み描画",
-        "Layout only: configured speeds and 3 mm illustrative lifts. Not machine height or run time. No G-code or export." => {
+        "Layout only: configured speeds and 3 mm illustrative lifts. Not machine height or run time. No machine G-code." => {
             "レイアウト専用：設定速度・リフト3 mmの模式表示です。実機の高さ・加工時間ではありません。G-codeの生成・出力はできません。"
         }
         "Commanded motion + dwell. Initial XY/Z, homing/setup/parking, acceleration and firmware limits are not simulated; no collision check." => {
@@ -190,6 +214,8 @@ pub(crate) struct ExportInspection {
     show_travel: bool,
     show_commands: bool,
     command_list: CommandList,
+    machine: MachineCommands,
+    selected_line: Option<usize>,
     #[cfg(test)]
     canvas_rect: Rect,
     #[cfg(test)]
@@ -203,6 +229,13 @@ impl ExportInspection {
         profile: &Profile,
     ) -> Self {
         let simulation = Simulation::from_commands(&commands.gcode, profile);
+        let machine = MachineCommands::new(
+            profile,
+            simulation
+                .unsupported_line
+                .is_none()
+                .then_some(commands.gcode.as_str()),
+        );
         let player = Player::new(simulation.duration);
         let command_list = CommandList::new(&commands.gcode);
         Self {
@@ -221,6 +254,8 @@ impl ExportInspection {
             show_travel: false,
             show_commands: true,
             command_list,
+            machine,
+            selected_line: None,
             #[cfg(test)]
             canvas_rect: Rect::NOTHING,
             #[cfg(test)]
@@ -269,6 +304,29 @@ impl ExportInspection {
         }
     }
 
+    fn cursor_line(&self) -> Option<usize> {
+        if self.layout_only || self.command_list.len() == 0 {
+            return None;
+        }
+        self.selected_line.or_else(|| {
+            if self.player.time >= self.simulation.duration {
+                Some(self.command_list.len())
+            } else {
+                self.simulation.current(self.player.time).map(|m| m.line)
+            }
+        })
+    }
+
+    fn select_line(&mut self, line: usize) {
+        let moves = &self.simulation.moves;
+        let index = moves.partition_point(|m| m.line < line);
+        let time = moves
+            .get(index)
+            .map_or(self.simulation.duration, |m| m.begin);
+        self.player.seek(time, self.simulation.duration);
+        self.selected_line = Some(line);
+    }
+
     pub(crate) fn pause(&mut self) {
         self.player.playing = false;
     }
@@ -303,12 +361,16 @@ impl ExportInspection {
                 )
                 .clicked()
             {
+                self.selected_line = None;
                 self.player.toggle(duration);
             }
             if ui.button(tr(self.japanese, "Start")).clicked() {
                 self.player.seek(0., duration);
+                self.selected_line =
+                    (!self.layout_only && self.command_list.len() > 0).then_some(1);
             }
             if ui.button(tr(self.japanese, "End")).clicked() {
+                self.selected_line = None;
                 self.player.seek(duration, duration);
             }
             egui::ComboBox::from_id_salt("gcode_playback_speed")
@@ -329,6 +391,7 @@ impl ExportInspection {
                 )
                 .changed()
             {
+                self.selected_line = None;
                 self.pause();
             }
             ui.label(format!("/ {}", format_duration(duration)));
@@ -376,13 +439,17 @@ impl ExportInspection {
             if (response.clicked() || response.dragged())
                 && let Some(pos) = response.interact_pointer_pos()
             {
+                self.selected_line = None;
                 self.player.seek(
                     f64::from((pos.x - rect.left()) / rect.width()) * duration,
                     duration,
                 );
             }
         }
-        if let Some(m) = self.simulation.current(self.player.time) {
+        let line = self.cursor_line();
+        if let Some(m) = self.simulation.current(self.player.time)
+            && (self.layout_only || line == Some(m.line))
+        {
             let p = m.position(self.player.time);
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(m.kind.timeline_color(), m.kind.label(self.japanese));
@@ -405,6 +472,12 @@ impl ExportInspection {
                     ));
                 }
             });
+        } else if let Some(line) = line {
+            ui.monospace(format!(
+                "{} {line}: {}",
+                tr(self.japanese, "Line"),
+                self.command_list.source(&self.commands.gcode, line)
+            ));
         }
         if self.player.playing {
             ui.ctx()
@@ -437,10 +510,17 @@ impl ExportInspection {
             format_duration(self.simulation.duration)
         ));
         if self.layout_only {
-            ui.colored_label(Color32::YELLOW, tr(self.japanese, "Layout only: configured speeds and 3 mm illustrative lifts. Not machine height or run time. No G-code or export."));
+            ui.colored_label(Color32::YELLOW, tr(self.japanese, "Layout only: configured speeds and 3 mm illustrative lifts. Not machine height or run time. No machine G-code."));
         } else {
             ui.small(tr(self.japanese, "Commanded motion + dwell. Initial XY/Z, homing/setup/parking, acceleration and firmware limits are not simulated; no collision check."));
         }
+        self.machine.show(
+            ui,
+            self.cursor_line()
+                .filter(|_| self.simulation.unsupported_line.is_none()),
+            !self.layout_only && self.simulation.unsupported_line.is_some(),
+            self.japanese,
+        );
         ui.horizontal_wrapped(|ui| {
             let before = self.isometric;
             ui.selectable_value(&mut self.isometric, false, "2D");
@@ -523,14 +603,18 @@ impl ExportInspection {
     fn commands_panel(&mut self, ui: &mut egui::Ui, height: f32) {
         let current = self.simulation.current(self.player.time);
         self.command_list.japanese = self.japanese;
-        self.command_list.show(
+        let line = self.cursor_line();
+        if let Some(selected) = self.command_list.show(
             ui,
             &self.commands.gcode,
-            current.map(|m| m.line - 1),
+            line.map(|n| n - 1),
             current.map_or(Color32::LIGHT_BLUE, |m| m.kind.color(Color32::LIGHT_BLUE)),
             self.player.playing,
             height,
-        );
+        ) {
+            self.select_line(selected);
+            ui.ctx().request_repaint();
+        }
     }
 
     fn canvas(&mut self, ui: &mut egui::Ui, height: f32) {
@@ -642,7 +726,15 @@ impl ExportInspection {
         if let Some(m) = current {
             draw(m, m.position(self.player.time), m.kind.color(m.color), 2.);
         }
-        if let Some(p) = self.simulation.position(self.player.time) {
+        let known_position = self.layout_only
+            || self.cursor_line().is_some_and(|line| {
+                self.simulation
+                    .moves
+                    .first()
+                    .is_some_and(|m| line >= m.line)
+                    && self.machine.pen_target_known(line)
+            });
+        if known_position && let Some(p) = self.simulation.position(self.player.time) {
             let tip = map(p);
             if self.isometric {
                 painter.line_segment(
@@ -936,6 +1028,50 @@ mod tests {
         assert_eq!(p.commands.gcode, gcode);
         assert_eq!(p.revision, 7);
     }
+    #[test]
+    fn clicking_source_selects_command_state_and_rewinds_the_playhead() {
+        let ctx = egui::Context::default();
+        let mut p = inspection();
+        let g = p.commands.gcode.clone();
+        let down = g
+            .lines()
+            .position(|line| line.starts_with("G1 Z2.000"))
+            .unwrap()
+            + 1;
+        click(&ctx, &mut p, "Start");
+        click(&ctx, &mut p, g.lines().nth(down - 1).unwrap());
+        assert_eq!(p.cursor_line(), Some(down));
+        assert!(!p.player.playing);
+        let labels = |p: &mut ExportInspection| {
+            frame(&ctx, p, vec![])
+                .shapes
+                .into_iter()
+                .filter_map(|s| {
+                    if let egui::Shape::Text(t) = s.shape {
+                        Some(t.galley.job.text.clone())
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        assert!(labels(&mut p).contains(&"Down".to_string()));
+        click(&ctx, &mut p, "G90");
+        assert_eq!(p.player.time, 0.);
+        assert!(!labels(&mut p).contains(&"Down".to_string()));
+        assert!(labels(&mut p).contains(&"ON".to_string()));
+        click(&ctx, &mut p, "Start");
+        assert!(!labels(&mut p).contains(&"ON".to_string()));
+        click(&ctx, &mut p, "End");
+        assert!(labels(&mut p).contains(&"Up".to_string()));
+        click(&ctx, &mut p, "Play");
+        assert!(p.selected_line.is_none() && p.player.playing);
+        assert_eq!(
+            p.cursor_line(),
+            p.simulation.current(p.player.time).map(|m| m.line)
+        );
+    }
+
     fn long_inspection() -> ExportInspection {
         let profile = Profile::default();
         let stroke = penplot::Stroke {
@@ -952,7 +1088,7 @@ mod tests {
     }
 
     fn assert_current_visible(p: &ExportInspection) {
-        let line = p.simulation.current(p.player.time).unwrap().line - 1;
+        let line = p.cursor_line().unwrap() - 1;
         assert!(
             p.command_list.visible.contains(&line),
             "line {line}, visible {:?}",

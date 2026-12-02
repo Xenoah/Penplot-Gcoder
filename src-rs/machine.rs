@@ -202,6 +202,14 @@ impl Default for Profile {
 impl Profile {
     const K9_NAME: &'static str = "EasyThreed K9 (manual HOME; measure before use)";
 
+    pub fn printer_name(&self) -> &'static str {
+        match self.machine_preset {
+            Some(preset) => preset.name(),
+            None if self.k9_start_gcode.is_some() => "EasyThreed K9",
+            None => "Custom Cartesian",
+        }
+    }
+
     /// Restore the editor for a prior built-in K9 profile without changing calibrated values.
     pub(crate) fn restore_k9_editor(&mut self) {
         if self.machine_preset.is_none()

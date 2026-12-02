@@ -2,11 +2,23 @@
 
 SVG・DXF・画像を読み込み、文字や手描きを加え、3D プリンター用のペン描画経路を編集・検査して `.GCODE` に保存するオフラインの Rust デスクトップアプリ。Windows 向け GUI と、GUI なしで同じファイルを生成できる CLI がある。**Python・クラウド・プリンターへの接続は不要**。
 
+## v0.21.0　G-code行ごとの機械状態とP1S用の実寸SVG
+
+**G-codeプレビュー**でコード行をクリックすると、その行で一時停止します。ペンの上げ下げ、ファン、ヒーターの目標、モーター、絶対座標モードを再生位置に合わせて確認できます。P1Sはレイアウト確認後、紙上の位置と色を保持したSVGを外部ペンCAMへ渡せます。
+
+[操作ガイド](docs/WORKSPACE.ja.md) · [機種別の出力・校正手順](docs/MACHINE-PRESETS.md) · [変更内容](docs/releases/v0.21.0.md) · [公開版のダウンロード](https://github.com/Xenoah/Penplot-Gcoder/releases/latest)
+
+クラウドLinuxの実UIです。Ariesの描画中はペン目標「下げ」、ファンと両ヒーターは「OFF」、明示指令のないモーターは「不明」と表示されます。
+
+![v0.21.0 Ariesの再生位置と機械指令](docs/screenshots/studio-v0.21.0-linux-draw.png)
+
+![v0.21.0 P1Sの経路確認と実寸SVG保存](docs/screenshots/studio-v0.21.0-linux-p1s.png)
+
 ## v0.20.0: Editへの取り込み統合と速度反映
 
 ImportをEditへ統合。画像プレビューはホイールで拡大、ドラッグで移動できます。変更後は **G-CODE生成** が点滅し、生成 → プレビュー → Exportへ進みます。レイアウト確認も設定速度で再生します。新規プリセットはTravel 100%・上昇100%・下降50%・Print 75%です。P1Sの提供G-codeからXY範囲・Z上限250 mm・左手前18×28 mmの除外領域を反映し、描画・空走の通過を検出します。
 
-[Windows x64 ZIP v0.20.0](https://github.com/Xenoah/Penplot-Gcoder/releases/download/v0.20.0/Penplot-Gcoder-v0.20.0-Windows-x64.zip) | [操作ガイド](docs/WORKSPACE.ja.md) | [Release notes](docs/releases/v0.20.0.md)
+[操作ガイド](docs/WORKSPACE.ja.md) | [Release notes](docs/releases/v0.20.0.md)
 
 以下は **v0.20.0のLinux実アプリ** の画面です。P1Sの実機出力は引き続き未対応、Ariesは描画Z・退避Zの実測が必要です。保存済みの速度・校正値は変更しません。
 

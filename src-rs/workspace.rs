@@ -346,11 +346,7 @@ impl Studio {
         );
         // Derive both labels from the current saved profile, never from a stale
         // combo-box selection or a filename. Unknown/custom hardware stays explicit.
-        let printer = match self.profile.machine_preset {
-            Some(preset) => preset.name(),
-            None if self.profile.k9_start_gcode.is_some() => "EasyThreed K9",
-            None => "Custom Cartesian",
-        };
+        let printer = self.profile.printer_name();
         for (label, value) in [
             (
                 if self.japanese {
@@ -381,31 +377,35 @@ impl Studio {
     }
 
     fn preview_workspace(&mut self, ui: &mut egui::Ui) {
-        if let Some(reason) = self.profile.export_blocker() {
-            ui.heading(tr(self.japanese, "G-code Preview"));
-            ui.colored_label(super::WARN, tr(self.japanese, reason));
-            if self.can_inspect_layout()
-                && ui
-                    .button(tr(self.japanese, "Preview layout route"))
-                    .clicked()
-            {
-                self.inspect_layout();
-            }
-            if !self
-                .export_inspection
-                .as_ref()
-                .is_some_and(|i| i.layout_only)
-            {
-                ui.label(tr(self.japanese, "Preview the ordered layout route when planning finishes. Machine commands remain unavailable."));
-                return;
-            }
-        }
         ui.horizontal_wrapped(|ui| {
             ui.heading(tr(self.japanese, "G-code Preview"));
             if ui.button(tr(self.japanese, "Back to Edit")).clicked() {
                 self.switch_workspace(Workspace::Edit);
             }
+            if self.profile.machine_preset == Some(MachinePreset::BambuP1s)
+                && ui
+                    .add_enabled(
+                        self.current_layout_ready(),
+                        egui::Button::new(if self.japanese {
+                            "ペンCAM用に実寸SVGを保存…"
+                        } else {
+                            "Save SVG for pen CAM…"
+                        }),
+                    )
+                    .clicked()
+            {
+                self.save_layout_svg();
+            }
         });
+        if self.profile.export_blocker().is_some()
+            && !self
+                .export_inspection
+                .as_ref()
+                .is_some_and(|i| i.layout_only)
+        {
+            ui.label(tr(self.japanese, "Preview the ordered layout route when planning finishes. Machine commands remain unavailable."));
+            return;
+        }
         if let Some(inspection) = &mut self.export_inspection {
             inspection.japanese = self.japanese;
             egui::ScrollArea::vertical()
@@ -464,6 +464,44 @@ impl Studio {
             && self.import_dialog.is_none()
             && self.import_task.is_none()
             && self.placement_drag.is_none()
+    }
+
+    fn current_layout_ready(&self) -> bool {
+        self.can_inspect_layout()
+            && self
+                .export_inspection
+                .as_ref()
+                .is_some_and(|i| i.layout_only && i.revision == self.revision)
+    }
+
+    fn save_layout_svg(&mut self) {
+        if !self.current_layout_ready() {
+            return;
+        }
+        let Some(mut path) = rfd::FileDialog::new()
+            .add_filter("SVG", &["svg"])
+            .set_file_name("pen-layout.svg")
+            .save_file()
+        else {
+            return;
+        };
+        let overwrite = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+        if !overwrite {
+            path.set_extension("svg");
+        }
+        let result = penplot::layout_svg(&self.planned, &self.profile).and_then(|layout| {
+            penplot::save_file(&path, layout.svg.as_bytes(), overwrite)?;
+            Ok(layout.placement())
+        });
+        match result {
+            Ok(placement) => self.status = format!("{} · {placement}", path.display()),
+            Err(error) => {
+                self.status = error.clone();
+                self.error = Some(error);
+            }
+        }
     }
 
     fn inspect_layout(&mut self) {
@@ -806,7 +844,13 @@ mod tests {
         app.inspect_layout();
         assert_eq!(app.workspace, Workspace::Preview);
         assert!(app.export_inspection.as_ref().unwrap().layout_only);
+        assert!(app.current_layout_ready());
         assert!(!app.can_export());
+        app.options.x += 1.;
+        app.invalidate();
+        assert!(!app.current_layout_ready());
+        app.rebuild();
+        assert!(!app.current_layout_ready());
     }
 
     #[test]

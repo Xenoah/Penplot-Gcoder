@@ -11,6 +11,8 @@ const HELP: &str = r#"penplot | offline pen-plotter compiler
   penplot convert --calibrated -o DRAW.GCODE SAVED.penplot
   penplot profile-init OUTPUT.json [--k9 | --p1s | --aries]
   penplot profile-migrate OLD.json OUTPUT.json
+  penplot layout-svg --profile MACHINE.json -o LAYOUT.svg [OPTIONS] ART
+  penplot layout-svg -o LAYOUT.svg SAVED.penplot
 
   --profile FILE       measured native JSON, or migrate a legacy printer preset
   --calibrated         confirm HOME, clearance, contact height, offset and limits
@@ -128,7 +130,7 @@ fn run(mut it: Args) -> Result<(), String> {
             }
             return save_profile(&load_profile(&input)?, &out);
         }
-        "convert" | "check" => {}
+        "convert" | "check" | "layout-svg" => {}
         _ => return Err(format!("Unknown command '{action}'. Try penplot --help.")),
     }
     let (mut profile, mut output) = (None, None);
@@ -379,6 +381,20 @@ fn run(mut it: Args) -> Result<(), String> {
     {
         p.check_layout(&routes)?;
         println!("{} paths | layout only: {reason}", routes.len());
+        return Ok(());
+    }
+    if action == "layout-svg" {
+        let path = output.ok_or("layout-svg requires -o LAYOUT.svg")?;
+        if colors_dir.is_some()
+            || !path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+        {
+            return Err("Choose one .svg output file for the placed ink paths".into());
+        }
+        let layout = penplot::layout_svg(&routes, &p)?;
+        penplot::save_file(&path, layout.svg.as_bytes(), false)?;
+        println!("{} | {}", path.display(), layout.placement());
         return Ok(());
     }
     let program = penplot::generate_with_travel(&routes, &p, opts.smooth_pen_up)?;
