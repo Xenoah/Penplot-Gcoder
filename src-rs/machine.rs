@@ -43,7 +43,7 @@ impl MachinePreset {
     pub const fn notice(self) -> &'static str {
         match self {
             Self::BambuP1s => {
-                "Layout only. P1S cold homing, tool clearance and job-file compatibility are not verified. Do not run raw plot G-code as a Bambu print job."
+                "P1S 0.4 mm / removable holder. Measure the setup for experimental .gcode.3mf output. Begin with the pen and holder removed."
             }
             Self::VoxelabAries => {
                 "Experimental FlashPrint cold pen job. New presets use center XY. Measure contact/clearance Z; optional homing/parking are outside the simulated plot. Hardware execution is unverified."
@@ -169,6 +169,8 @@ pub struct Profile {
     /// Explicit FlashPrint cold-job dialect; absent in pre-0.18 saved profiles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aries_job: Option<crate::AriesJob>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p1s_job: Option<crate::P1sJob>,
 }
 
 impl Default for Profile {
@@ -195,6 +197,7 @@ impl Default for Profile {
             k9_lift_mm: None,
             k9_start_gcode: None,
             aries_job: None,
+            p1s_job: None,
         }
     }
 }
@@ -243,6 +246,7 @@ impl Profile {
             } else {
                 Origin::LeftBottom
             },
+            p1s_job: (preset == MachinePreset::BambuP1s).then(crate::P1sJob::default),
             aries_job: (preset == MachinePreset::VoxelabAries).then(crate::AriesJob::default),
             machine_preset: Some(preset),
             draw_speed: 15.0,
@@ -286,9 +290,14 @@ impl Profile {
     /// Same gate in Studio, CLI and the public G-code generator.
     pub fn export_blocker(&self) -> Option<&'static str> {
         match self.machine_preset {
-            Some(MachinePreset::BambuP1s) => Some(
-                "Bambu Lab P1S is layout-only: raw G-code export is not enabled until cold homing and job compatibility are verified.",
-            ),
+            Some(MachinePreset::BambuP1s) => match &self.p1s_job {
+                Some(j) if j.measured && !j.valid_measurements(self) => {
+                    Some(crate::p1s::INVALID_SETUP)
+                }
+                Some(j) if j.measured && j.setup_verified => None,
+                Some(j) if j.measured => Some(crate::p1s::NEED_SETUP_CHECK),
+                _ => Some(crate::p1s::NEED_MEASUREMENTS),
+            },
             Some(MachinePreset::VoxelabAries) if self.has_unmeasured_z() => {
                 Some("Enter measured Draw Z and Clearance Z before exporting for Voxelab Aries.")
             }
@@ -299,7 +308,9 @@ impl Profile {
     /// Command bytes modeled by playback. A vendor wrapper is accepted only if it
     /// exactly matches this profile and the rounded plot body it surrounds.
     pub fn plot_command_range(&self, gcode: &str) -> Result<std::ops::Range<usize>, String> {
-        if self.aries_job.is_some() {
+        if self.machine_preset == Some(MachinePreset::BambuP1s) {
+            crate::p1s::inspect(gcode, self, |_, _| {})
+        } else if self.aries_job.is_some() {
             crate::aries::plot_range(gcode, self)
         } else {
             Ok(0..gcode.len())
@@ -413,23 +424,8 @@ impl Profile {
         let Some((x0, y0, x1, y1)) = self.excluded_paper_area() else {
             return Ok(());
         };
-        // Slab intersection catches crossings even when both endpoints are outside.
-        let (mut enter, mut leave) = (0.0_f64, 1.0_f64);
-        for (start, end, lo, hi) in [(a.x, b.x, x0, x1), (a.y, b.y, y0, y1)] {
-            let delta = end - start;
-            if delta == 0.0 {
-                if start < lo || start > hi {
-                    return Ok(());
-                }
-            } else {
-                let t0 = (lo - start) / delta;
-                let t1 = (hi - start) / delta;
-                enter = enter.max(t0.min(t1));
-                leave = leave.min(t0.max(t1));
-                if enter > leave {
-                    return Ok(());
-                }
-            }
+        if !hits_rect(a, b, (x0, y0, x1, y1)) {
+            return Ok(());
         }
         Err("Path crosses the P1S excluded area (front-left 18 × 28 mm); move the artwork or adjust its order.".into())
     }
@@ -485,6 +481,9 @@ impl Profile {
                 "Voxelab Aries does not emit unverified G4 dwell commands. Set both delays to 0."
                     .into(),
             );
+        }
+        if self.p1s_job.is_some() && self.machine_preset != Some(MachinePreset::BambuP1s) {
+            return Err("P1S holder settings require the P1S preset".into());
         }
         if let Some(job) = &self.aries_job {
             job.validate(self)?;
@@ -617,12 +616,34 @@ pub struct CurvedTravel {
 pub struct Output {
     pub gcode: String,
     pub draw_mm: f64,
-    /// Travel from one stroke to the next. The initial XY is unknown.
+    /// Known XY travel, including both fitting-station legs on the P1S.
     pub travel_mm: f64,
     pub curved_travel: Vec<CurvedTravel>,
-    /// Nominal movement and dwell only; excludes initial XY/Z, acceleration,
+    /// Nominal movement and dwell only; excludes unknown initial XY/Z, acceleration,
     /// firmware overhead, and all manual or optional job homing/setup/parking.
     pub seconds: f64,
+}
+
+pub(crate) fn hits_rect(a: Point, b: Point, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> bool {
+    // Slab intersection catches crossings even when both endpoints are outside.
+    let (mut enter, mut leave) = (0.0_f64, 1.0_f64);
+    for (start, end, lo, hi) in [(a.x, b.x, x0, x1), (a.y, b.y, y0, y1)] {
+        let delta = end - start;
+        if delta == 0.0 {
+            if start < lo || start > hi {
+                return false;
+            }
+        } else {
+            let t0 = (lo - start) / delta;
+            let t1 = (hi - start) / delta;
+            enter = enter.max(t0.min(t1));
+            leave = leave.min(t0.max(t1));
+            if enter > leave {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 fn rounded(value: f64) -> f64 {
@@ -667,6 +688,10 @@ pub fn generate_with_travel(
     if let Some(reason) = profile.export_blocker() {
         return Err(reason.into());
     }
+    let p1s = profile.machine_preset == Some(MachinePreset::BambuP1s);
+    if p1s {
+        profile.check_layout(strokes)?;
+    }
     let mut remaining = MAX_POINTS;
     let mut curve_budget = if smooth_pen_up {
         let baseline = strokes.iter().fold(0_usize, |sum, stroke| {
@@ -688,7 +713,9 @@ pub fn generate_with_travel(
         seconds: 0.0,
     };
     let mut lift_seconds = 0.0;
-    result.gcode.push_str(if profile.aries_job.is_some() {
+    result.gcode.push_str(if p1s {
+        "; Penplot-Gcoder / P1S pen moves\n"
+    } else if profile.aries_job.is_some() {
         "; Penplot-Gcoder / drawing moves\n"
     } else {
         "; Penplot-Gcoder / manual HOME before run\n"
@@ -712,7 +739,13 @@ pub fn generate_with_travel(
         result.gcode.push_str(&start.commands()?);
     }
 
-    z_line(&mut result.gcode, up, profile.pen_up_speed);
+    let station = profile.p1s_job.as_ref().filter(|_| p1s);
+    let first_z_speed = if station.is_some_and(|j| j.fitting_z() > up) {
+        profile.pen_down_speed
+    } else {
+        profile.pen_up_speed
+    };
+    z_line(&mut result.gcode, up, first_z_speed);
     let mut last_end: Option<[Point; 2]> = None;
     let mut current_ink = None;
     for (index, stroke) in strokes.iter().enumerate() {
@@ -776,6 +809,8 @@ pub fn generate_with_travel(
                 }
             }
             result.travel_mm += distance(previous, first);
+        } else if let Some(j) = station {
+            result.travel_mm += distance(j.station(), first);
         }
         xy_line(&mut result.gcode, first, profile.travel_speed);
         z_line(&mut result.gcode, down, profile.pen_down_speed);
@@ -795,12 +830,17 @@ pub fn generate_with_travel(
         lift_seconds += (up - down) / profile.pen_up_speed + (up - down) / profile.pen_down_speed;
         last_end = Some([points[points.len() - 2], points[points.len() - 1]]);
     }
-    if last_end.is_none() {
-        return Err("No drawable strokes at command resolution".into());
+    let last = last_end.ok_or("No drawable strokes at command resolution")?;
+    if let Some(j) = station {
+        result.travel_mm += distance(last[1], j.station());
+        let fitting_lift = j.fitting_z() - up;
+        lift_seconds += fitting_lift / profile.pen_down_speed + fitting_lift / profile.pen_up_speed;
     }
     result.seconds += result.draw_mm / profile.draw_speed + result.travel_mm / profile.travel_speed;
     result.seconds += lift_seconds;
-    if profile.aries_job.is_some() {
+    if p1s {
+        result.gcode = crate::p1s::wrap(&result.gcode, profile)?;
+    } else if profile.aries_job.is_some() {
         result.gcode = crate::aries::wrap(&result.gcode, profile)?;
     }
     Ok(result)

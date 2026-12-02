@@ -104,6 +104,11 @@ impl Studio {
                 WorkflowAction::FinishImport => "Finish image import",
                 WorkflowAction::Generate => tr(self.japanese, "Generate G-code"),
                 WorkflowAction::Review => tr(self.japanese, "Review G-code"),
+                WorkflowAction::Export
+                    if self.profile.machine_preset == Some(MachinePreset::BambuP1s) =>
+                {
+                    tr(self.japanese, "Export P1S .gcode.3mf…")
+                }
                 WorkflowAction::Export => tr(self.japanese, "Export G-code…"),
                 WorkflowAction::Wait(label) => label,
                 WorkflowAction::Blocked => tr(self.japanese, "Generate G-code"),
@@ -385,7 +390,7 @@ impl Studio {
             if self.profile.machine_preset == Some(MachinePreset::BambuP1s)
                 && ui
                     .add_enabled(
-                        self.current_layout_ready(),
+                        self.current_layout_ready() || self.can_export(),
                         egui::Button::new(if self.japanese {
                             "ペンCAM用に実寸SVGを保存…"
                         } else {
@@ -475,7 +480,7 @@ impl Studio {
     }
 
     fn save_layout_svg(&mut self) {
-        if !self.current_layout_ready() {
+        if !self.current_layout_ready() && !self.can_export() {
             return;
         }
         let Some(mut path) = rfd::FileDialog::new()

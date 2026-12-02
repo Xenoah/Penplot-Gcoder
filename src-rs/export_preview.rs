@@ -20,9 +20,18 @@ pub(super) fn tr(japanese: bool, text: &'static str) -> &'static str {
         return text;
     }
     match text {
-        "Bambu Lab P1S is layout-only: raw G-code export is not enabled until cold homing and job compatibility are verified." => {
-            "P1S：実機用G-codeは未対応です。経路確認後にペンCAM用の実寸SVGを保存できます。"
+        "P1S layout-only: measure the removable holder, fitting station, contact and clearance Z, then confirm the P1S setup." => {
+            "P1S：着脱式ホルダーの外形、装着位置、接触・退避Zを実測して設定してください。未校正時は経路確認とSVG保存ができます。"
         }
+        "P1S: check the 256 mm front-left bed, Z limits, tip offset, holder envelope and 10 mm gauge heights." => {
+            "P1S：左手前原点・256 mm角のベッド、XY補正、ホルダー外形、10 mmゲージの高さと退避Zを確認してください。"
+        }
+        "P1S layout-only: verify bare-head homing, manual pauses and holder clearance on this firmware and mount." => {
+            "P1S：このファームウェアでの未装着HOME、手動停止、ホルダー着脱時の干渉を確認してください。"
+        }
+        "Export P1S .gcode.3mf…" => "P1S用 .gcode.3mf を保存…",
+        "Last pause: fit holder" => "直近の停止指令：ホルダー装着",
+        "Last pause: remove holder" => "直近の停止指令：ホルダー取り外し",
         "Enter measured Draw Z and Clearance Z before exporting for Voxelab Aries." => {
             "Aries：プリンター設定で実測した描画Zと退避Zを入力すると、G-CODE生成が使えます。"
         }

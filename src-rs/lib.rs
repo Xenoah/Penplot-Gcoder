@@ -4,7 +4,11 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs::File, io::Read, path::Path};
 
 mod aries;
+mod p1s;
+mod p1s_package;
 pub use aries::AriesJob;
+pub use p1s::P1sJob;
+pub use p1s_package::package as p1s_package;
 mod bucket;
 mod pen_width;
 pub use bucket::{Pattern, PatternSettings, bucket_region, region_contains};
@@ -218,6 +222,25 @@ pub fn append_artwork(dest: &mut Vec<Stroke>, more: &[Stroke]) -> Result<(), Str
 
 /// Write a complete file beside its target before publishing it. No partially written
 /// G-code becomes visible under the final SD filename when validation or I/O fails.
+pub fn save_plot_file(
+    path: &Path,
+    out: &Output,
+    p: &Profile,
+    overwrite: bool,
+) -> Result<(), String> {
+    if p.machine_preset == Some(MachinePreset::BambuP1s) {
+        if !path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.to_ascii_lowercase().ends_with(".gcode.3mf"))
+        {
+            return Err("P1S output requires a .gcode.3mf file".into());
+        }
+        return save_file(path, &p1s_package(out, p)?, overwrite);
+    }
+    save_file(path, out.gcode.as_bytes(), overwrite)
+}
+
 pub fn save_file(path: &Path, bytes: &[u8], overwrite: bool) -> Result<(), String> {
     use std::io::Write;
     let parent = path

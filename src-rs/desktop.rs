@@ -968,25 +968,42 @@ impl Studio {
             }
         };
         let aries = self.profile.machine_preset == Some(MachinePreset::VoxelabAries);
-        let (name, extension) = if aries {
+        let p1s = self.profile.machine_preset == Some(MachinePreset::BambuP1s);
+        let (name, extension) = if p1s {
+            ("pen-plot.gcode.3mf", "gcode.3mf")
+        } else if aries {
             ("plot.gcode", "gcode")
         } else {
             ("PLOT.GCODE", "GCODE")
         };
-        let mut dialog = rfd::FileDialog::new()
-            .add_filter("G-code", &["GCODE", "gcode"])
-            .set_file_name(name);
+        let mut dialog = if p1s {
+            rfd::FileDialog::new().add_filter("P1S sliced plate", &["3mf"])
+        } else {
+            rfd::FileDialog::new().add_filter("G-code", &["GCODE", "gcode"])
+        }
+        .set_file_name(name);
         if let Some(directory) = self.last_export_dir.as_deref() {
             dialog = dialog.set_directory(directory);
         }
         if let Some(mut path) = dialog.save_file() {
-            let overwrite_confirmed_by_dialog = path.extension().is_some();
-            if !overwrite_confirmed_by_dialog {
+            let chosen_path = path.clone();
+            let plain_3mf = p1s
+                && path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("3mf"))
+                && !path.file_stem().is_some_and(|stem| {
+                    Path::new(stem)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("gcode"))
+                });
+            if path.extension().is_none() || plain_3mf {
                 path.set_extension(extension);
             }
-            match penplot::save_file(
+            let overwrite_confirmed_by_dialog = path == chosen_path;
+            match penplot::save_plot_file(
                 &path,
-                output.gcode.as_bytes(),
+                &output,
+                &self.profile,
                 overwrite_confirmed_by_dialog,
             ) {
                 Ok(()) => {
@@ -1213,7 +1230,7 @@ impl Studio {
                     ui.close();
                 }
                 for (preset, suffix) in [
-                    (MachinePreset::BambuP1s, "layout only"),
+                    (MachinePreset::BambuP1s, "measured holder / 3MF"),
                     (MachinePreset::VoxelabAries, "experimental"),
                 ] {
                     if ui
@@ -1270,6 +1287,49 @@ impl Studio {
                     .selectable_value(&mut profile.origin, Origin::Center, "Center")
                     .changed();
             });
+        if profile.machine_preset == Some(MachinePreset::BambuP1s) {
+            ui.separator();
+            ui.strong(if self.japanese {
+                "P1S・着脱式ホルダー / 0.4 mm"
+            } else {
+                "P1S removable holder / 0.4 mm"
+            });
+            let job = profile.p1s_job.get_or_insert_with(Default::default);
+            ui.small(if self.japanese {
+                "未装着でHOME。停止後、紙上の10 mmゲージでペンを固定します。ノズルからの外形にはペン先と干渉余裕を含めてください。"
+            } else {
+                "Home with the holder removed. At the pause, fit the tip on a 10 mm gauge on the paper. Include the pen and clearance margin in the nozzle-relative extents."
+            });
+            for (label, field) in [
+                ("Free contact Z (mm)", &mut job.contact_z),
+                ("Station X (mm)", &mut job.station_x),
+                ("Station Y (mm)", &mut job.station_y),
+                ("Left reach (mm)", &mut job.left),
+                ("Right reach (mm)", &mut job.right),
+                ("Front reach (mm)", &mut job.front),
+                ("Rear reach (mm)", &mut job.back),
+            ] {
+                changed |= number(ui, label, field, 0.1);
+            }
+            changed |= ui
+                .checkbox(
+                    &mut job.measured,
+                    if self.japanese {
+                        "この治具・用紙の寸法、XY補正、接触・退避Zを実測済み"
+                    } else {
+                        "Measured this holder, paper, XY offset, contact and clearance Z"
+                    },
+                )
+                .changed();
+            changed |= ui.checkbox(
+                &mut job.setup_verified,
+                if self.japanese {
+                    "この構成でホルダーなしHOME・手動停止・着脱時の干渉を確認済み"
+                } else {
+                    "Verified bare-head homing, manual pauses and fitting clearance on this setup"
+                },
+            ).changed();
+        }
         if profile.machine_preset == Some(MachinePreset::VoxelabAries) {
             ui.separator();
             let mut cold_job = profile.aries_job.is_some();

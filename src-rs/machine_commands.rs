@@ -21,6 +21,7 @@ struct Targets {
     nozzle_off: bool,
     bed_off: bool,
     motors_released: bool,
+    fitting_pauses: u8,
     last_home_move: Option<&'static str>,
 }
 
@@ -56,7 +57,10 @@ impl MachineCommands {
                 Some("G90") => state.absolute = true,
                 Some("G1") => {
                     state.motors_released = false;
-                    if let Some(z) = words.find_map(|w| w.strip_prefix('Z')?.parse::<f64>().ok()) {
+                    if (profile.p1s_job.is_none() || state.fitting_pauses == 1)
+                        && let Some(z) =
+                            words.find_map(|w| w.strip_prefix('Z')?.parse::<f64>().ok())
+                    {
                         state.pen = if z == down {
                             PenTarget::Draw
                         } else if z >= up {
@@ -83,6 +87,22 @@ impl MachineCommands {
                     }
                     state.motors_released = false;
                 }
+                Some("G28") if profile.p1s_job.is_some() => {
+                    state.pen = PenTarget::Unknown;
+                    state.last_home_move = Some("G28");
+                    // Firmware-internal temperature behavior during homing is unknown.
+                    state.nozzle_off = false;
+                    state.bed_off = false;
+                }
+                Some(_) if profile.p1s_job.is_some() => match code {
+                    "M104 S0" => state.nozzle_off = true,
+                    "M140 S0" => state.bed_off = true,
+                    "M400 U1" => {
+                        state.fitting_pauses += 1;
+                        state.pen = PenTarget::Unknown;
+                    }
+                    _ => {}
+                },
                 Some("M84") if words.next().is_none() => {
                     state.motors_released = true;
                     state.pen = PenTarget::Unknown;
@@ -143,6 +163,16 @@ impl MachineCommands {
                     setting(park)
                 ));
             }
+            if state.fitting_pauses > 0 {
+                ui.label(tr(
+                    ja,
+                    if state.fitting_pauses == 1 {
+                        "Last pause: fit holder"
+                    } else {
+                        "Last pause: remove holder"
+                    },
+                ));
+            }
             if let Some(command) = state.last_home_move {
                 ui.label(format!("{} · {command}", tr(ja, "Last home/park command")));
             }
@@ -196,6 +226,55 @@ mod tests {
     use super::*;
     use penplot::{MachinePreset, Point, Stroke};
 
+    #[test]
+    fn p1s_commands_restore_unknown_during_homing_and_follow_both_operator_pauses() {
+        let mut p = Profile::for_machine(MachinePreset::BambuP1s);
+        p.pen_down_z = 5.;
+        p.pen_up_z = 9.;
+        p.p1s_job = Some(penplot::P1sJob {
+            measured: true,
+            setup_verified: true,
+            contact_z: 6.,
+            station_x: 128.,
+            station_y: 90.,
+            left: 10.,
+            right: 10.,
+            front: 20.,
+            back: 10.,
+        });
+        let path = Stroke {
+            points: vec![Point::new(100., 100.), Point::new(140., 100.)],
+            closed: false,
+            filled: false,
+            group: 0,
+            layer: "ink".into(),
+        };
+        let output = penplot::generate(&[path], &p).unwrap();
+        let g = &output.gcode;
+        let sim = super::super::Simulation::from_commands(g, &p);
+        assert_eq!(sim.unsupported_line, None);
+        assert!((output.seconds - sim.duration).abs() < 1e-7);
+        assert!(g.contains("G1 Z9.000 F60.000"));
+        let start = sim.initial.unwrap();
+        assert_eq!((start.x, start.y, start.z), (128., 90., 16.));
+        assert_eq!(sim.moves.last().unwrap().to, start);
+        let states = MachineCommands::new(&p, Some(g));
+        let row = |s: &str| g.lines().position(|l| l == s).unwrap() + 1;
+        let pauses: Vec<_> = g
+            .lines()
+            .enumerate()
+            .filter_map(|(i, l)| (l == "M400 U1").then_some(i + 1))
+            .collect();
+        assert!(states.at(row("G28") - 1).nozzle_off);
+        assert!(!states.at(row("G28")).nozzle_off);
+        assert!(states.at(pauses[0]).nozzle_off && states.at(pauses[0]).bed_off);
+        assert!(!states.at(pauses[0]).fan_off && !states.at(pauses[1]).motors_released);
+        assert_eq!(states.at(pauses[0]).fitting_pauses, 1);
+        assert_eq!(states.at(pauses[1]).fitting_pauses, 2);
+        assert_eq!(states.at(pauses[1]).pen, PenTarget::Unknown);
+        assert_eq!(states.at(row("G1 Z5.000 F60.000")).pen, PenTarget::Draw);
+        assert_eq!(states.at(pauses[0] - 1).fitting_pauses, 0);
+    }
     #[test]
     fn aries_wrapper_transitions_and_reverse_queries() {
         let mut p = Profile::for_machine(MachinePreset::VoxelabAries);

@@ -125,6 +125,20 @@ impl Simulation {
             return result.reject(1);
         };
         let (mut px, mut py, mut z, mut feed) = (None::<f64>, None::<f64>, None::<f64>, 0.);
+        // The P1S fitting station and gauge Z are commanded before the operator pause.
+        if let Some(j) = &profile.p1s_job {
+            let station = j.station();
+            let initial = Position {
+                x: station.x + offset.x,
+                y: station.y + offset.y,
+                z: j.fitting_z(),
+            };
+            px = Some(initial.x);
+            py = Some(initial.y);
+            z = Some(initial.z);
+            result.initial = Some(initial);
+            result.max_z = result.max_z.max(initial.z);
+        }
         let mut color = Color32::from_rgb(29, 60, 99);
         let mut start = 0;
         for (index, raw) in gcode.split_inclusive('\n').enumerate() {

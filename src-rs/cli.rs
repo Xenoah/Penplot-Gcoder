@@ -50,7 +50,7 @@ Output never overwrites an existing file. Both modes preflight the final command
 Projects use their saved visible layers, placement and profile; no setting overrides.
 No machine access, extrusion, heating or motor-disable commands.
 Aries cold jobs can include optional homing/parking; both default off.
-P1S is layout-only. Aries output is experimental and requires measured Z values.
+P1S is layout-only until the removable holder is measured; P1S convert requires -o FILE.gcode.3mf. Aries output is experimental and requires measured Z values.
 New --aries profiles use center XY and FlashPrint cold-job output. Old profiles
 without aries_job retain their saved output. aries_job.home_before_run and
 park_after_run enable explicit machine moves that the preview does not simulate.
@@ -399,7 +399,7 @@ fn run(mut it: Args) -> Result<(), String> {
     }
     let program = penplot::generate_with_travel(&routes, &p, opts.smooth_pen_up)?;
     println!(
-        "{} paths | draw {:.2} mm | travel between paths {:.2} mm | ideal motion {:.1} s | PLOT",
+        "{} paths | draw {:.2} mm | known travel {:.2} mm | ideal motion {:.1} s | PLOT",
         routes.len(),
         program.draw_mm,
         program.travel_mm,
@@ -415,7 +415,7 @@ fn run(mut it: Args) -> Result<(), String> {
         );
     }
     if let Some(path) = output {
-        penplot::save_file(&path, program.gcode.as_bytes(), false)?;
+        penplot::save_plot_file(&path, &program, &p, false)?;
         println!("Wrote {}", path.display());
     }
     Ok(())

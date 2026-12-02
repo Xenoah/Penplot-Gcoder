@@ -5,7 +5,7 @@ Studio の **Edit → Printer & preset settings → MACHINE PROFILE → Load a m
 | 機種 | 公称造形範囲 (X × Y × Z) | Penplot-Gcoder |
 | --- | --- | --- |
 | EasyThreed K9 | このアプリの初期設定は 100 × 100 × 10 mm | 従来と同じ。[K9 ガイド](K9.md)を参照。 |
-| Bambu Lab P1S | XY 256 × 256 mm / 新規プリセットZ上限250 mm | **レイアウトのみ**。G-code のプレビュー・コピー・出力を停止。|
+| Bambu Lab P1S | XY 256 × 256 mm / 新規プリセットZ上限250 mm | 未校正はレイアウト・実寸SVG。校正と動作確認後は[専用 .gcode.3mf を生成](P1S-PEN.ja.md)。|
 | Voxelab Aries | 200 × 200 × 200 mm | **試験的 .gcode 出力**。実測した Z を設定してから出力。実機・純正ファームウェアでの実行は未検証。 |
 
 造形範囲はペン付きの安全な作業範囲ではありません。原点の位置・方向、治具やケーブル、ベッドの固定具などを確認し、実用範囲を設定してください。P1S と Aries の 0 mm / 0 mm は「Z 未設定」であって、指令値ではありません。
@@ -16,7 +16,7 @@ Studio の **Edit → Printer & preset settings → MACHINE PROFILE → Load a m
 | --- | --- | --- |
 | EasyThreed K9 | 初期値は左手前、100 × 100 mm、絶対mm。ペン先とホルダーを基準にXY補正、接触Z、上昇量を測定。 | 手動HOME後、生成した `PLOT.GCODE` を本体で使用実績のあるSDカードへ。AT32の終了処理で起きるモーター解放はファイル外なので表示は「不明」。[K9ガイド](K9.md) |
 | Voxelab Aries | 新規冷間プロファイルは中央原点、200 × 200 mm、絶対mm。Z増加でペン先が紙から離れる取り付けで、接触・退避の両方を実測。 | USBメモリに `.gcode` を保存し、本体側で選択する想定です。元のVoxelMakerファイルと出力形式を照合しました。実機での冷間受理は未確認です。[Ariesガイド](ARIES-PEN.ja.md) |
-| Bambu Lab P1S | 新規設定は左手前、256 × 256 mm、Z上限250 mm。左手前18 × 28 mmの除外領域とXY補正を検査。 | **レイアウト経路を確認 → ペンCAM用に実寸SVGを保存**。公開CAMで校正・機種固有ジョブ作成へ進めます。Studioからの実機用G-code出力は未対応です。 |
+| Bambu Lab P1S | 新規設定は左手前、256 × 256 mm、Z上限250 mm。左手前18 × 28 mmの除外領域とXY補正を検査。 | **レイアウト経路を確認 → ペンCAM用に実寸SVGを保存**。公開CAMで校正・機種固有ジョブ作成へ進めます。v0.21.0の受け渡し手順です。v0.22.0の直接出力は[P1Sガイド](P1S-PEN.ja.md)を参照してください。 |
 
 ### P1Sで線画を引き渡す
 
@@ -33,7 +33,7 @@ penplot layout-svg --profile p1s.json --fit 70 -o alignment-layout.svg examples/
 penplot layout-svg -o saved-layout.svg drawing.penplot
 ```
 
-同梱カードの16経路・2色を参照CAMで読み込み、幅116 mm、高さ69.6 mm、中心(128,128)で全頂点が元の紙上位置と一致することを確認しました。参照CAMでメモリ内に作成した試験アーカイブのプレートG-codeと、そのCAMの生成文字列もバイト単位で一致しました。この試験はアーカイブ構造の検査です。Bambu Studioの取り込み、プリンターへの送信・受理、実機運転は未検証です。
+同梱カードの16経路・2色を参照CAMで読み込み、幅116 mm、高さ69.6 mm、中心(128,128)で全頂点が元の紙上位置と一致することを確認しました。参照CAMでメモリ内に作成した試験アーカイブのプレートG-codeと、そのCAMの生成文字列もバイト単位で一致しました。この試験はv0.21.0の外部CAM受け渡し検証です。v0.22.0のBambu Studioでの検証範囲は[P1Sガイド](P1S-PEN.ja.md)に記載しています。
 
 通常造形ジョブの加熱、押出、AMS、ワイプをペン動作に流用していません。P1Sの造形・補助・チャンバーファンは別の機能です。レイアウト画面には「機械指令なし」と表示します。[Bambu Studio公式設定](https://github.com/bambulab/BambuStudio/tree/master/resources/profiles/BBL/machine)
 
@@ -54,7 +54,7 @@ v0.20.0では提供されたBambu Studio 02.07.01.57のP1Sジョブを解析し�
 
 添付は通常の樹脂造形ジョブで、開始・終了にはヒーター、押出、AMS交換、ノズル清掃、ベッド外への移動が含まれます。これらをペン用の開始・終了コードには移植していません。`M203 X500 Y500 Z20`、Travel 500 mm/sは造形側の上限・設定値であり、ペン付きの実測速度ではありません。新規ペンプリセットはTravel 20・上昇2・下降1・Print 15 mm/s（100 / 100 / 50 / 75%）を維持します。添付ファイル本体・形状・個人情報はリポジトリや配布ZIPに含めません。
 
-[Bambu Lab 公式クイックスタート](https://cdn1.bambulab.com/documentation/quick-start-59b0cefdc0fc4/P1S/English%20version-Quick%20Start%20Guide%20for%20P1S.pdf) の 256 mm 角は公称値です。[公式 Bambu Studio 機種設定](https://github.com/bambulab/BambuStudio/blob/master/resources/profiles/BBL/machine/Bambu%20Lab%20P1S%200.4%20nozzle.json) には除外領域があり、[通常の開始テンプレート](https://github.com/bambulab/BambuStudio/blob/master/resources/profiles/BBL/machine/Bambu%20Lab%20P1S%200.4%20nozzle%20template%20machine_start_gcode.json) はノズル・ベッド加熱、ホーミング、清掃、押出を含みます。そのテンプレートは取り込みません。ペンを付けた状態での安全な冷間原点復帰、実際に使える座標範囲、ファームウェアが受け付ける安全なジョブ形式が未検証のため、レイアウトの検討と保存のみです。単なる拡張子変更での実行や制限の回避は行わないでください。
+[Bambu Lab 公式クイックスタート](https://cdn1.bambulab.com/documentation/quick-start-59b0cefdc0fc4/P1S/English%20version-Quick%20Start%20Guide%20for%20P1S.pdf) の 256 mm 角は公称値です。[公式 Bambu Studio 機種設定](https://github.com/bambulab/BambuStudio/blob/master/resources/profiles/BBL/machine/Bambu%20Lab%20P1S%200.4%20nozzle.json) には除外領域があり、[通常の開始テンプレート](https://github.com/bambulab/BambuStudio/blob/master/resources/profiles/BBL/machine/Bambu%20Lab%20P1S%200.4%20nozzle%20template%20machine_start_gcode.json) はノズル・ベッド加熱、ホーミング、清掃、押出を含みます。そのテンプレートは取り込みません。v0.22.0ではペン・ホルダーを外した状態で原点復帰する専用ジョブを生成します。実測と機体ごとの確認事項は[P1Sガイド](P1S-PEN.ja.md)に記載しています。単なる拡張子変更での実行や制限の回避は行わないでください。
 
 ## CLI
 
@@ -65,11 +65,11 @@ penplot check --profile p1s.json example.svg
 penplot check --profile aries.json example.svg
 ```
 
-`profile-init` は出発点となる JSON を生成します。P1S、および Z が未設定の Aries での `check` は XY のレイアウト確認のみ。Aries の `convert` には実測設定、`--calibrated`、出力先が必要です。P1S は `--calibrated` をつけてもファイルを書き出しません。
+`profile-init` は出発点となる JSON を生成します。未校正の P1S、および Z が未設定の Aries での `check` は XY のレイアウト確認のみ。Aries の `convert` には実測設定、`--calibrated`、出力先が必要です。P1Sの直接出力には専用の実測設定、機体ごとの動作確認、`--calibrated`、拡張子 `.gcode.3mf` が必要です。
 
 ---
 
-Both height fields are absolute millimetres from the same active/homed Z=0. Keep the common offset at zero if you enter final commanded heights. P1S is layout-only; Aries is experimental and starts with unmeasured Z; the K9 preset is unchanged. The app writes files only and never connects to a printer. Aries files may include explicit optional homing/parking; no heating or extrusion is emitted.
+Both height fields are absolute millimetres from the same active/homed Z=0. Keep the common offset at zero if you enter final commanded heights. P1S supports sliced pen plates after holder calibration and setup verification; Aries is experimental and starts with unmeasured Z; the K9 preset is unchanged. The app writes files only and never connects to a printer. Aries files may include explicit optional homing/parking; no heating or extrusion is emitted.
 
 ## v0.20.0 新規プリセットの速度比率
 

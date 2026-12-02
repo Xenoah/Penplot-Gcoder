@@ -62,7 +62,7 @@ def main():
         raise SystemExit("Expected Windows x64 MSVC or GNU target")
     files = {name: Path(binary_dir) / name for name in ("penplot-studio.exe", "penplot.exe")}
     for name in ("README.md", "docs/K9.md", "docs/MACHINE-PRESETS.md",
-                 "docs/BUCKET-FILL.ja.md", "docs/PEN-WIDTH.ja.md", "docs/TEXT-WRITING.ja.md", "examples/bucket-card.svg",
+                 "docs/P1S-PEN.ja.md", "docs/BUCKET-FILL.ja.md", "docs/PEN-WIDTH.ja.md", "docs/TEXT-WRITING.ja.md", "examples/bucket-card.svg",
                  "docs/TRAVEL_SMOOTHING.ja.md", "docs/RASTER-COLOR.ja.md",
                  "docs/releases/v0.10.0.md", "docs/releases/v0.11.0.md", "docs/releases/v0.12.0.md", "docs/releases/v0.12.1.md", "docs/releases/v0.13.0.md", "docs/releases/v0.13.1.md", "docs/releases/v0.14.0.md", "docs/releases/v0.14.1.md", "docs/releases/v0.15.0.md", "docs/releases/v0.16.0.md", "docs/WORKSPACE.ja.md", "scripts/make-raster-examples.py",
                  "examples/engraving-text.penplot", "examples/color-card.png", "examples/clean-scan.png",
@@ -81,6 +81,7 @@ def main():
     files["examples/aries-pen-profile.json"] = Path("examples/aries-pen-profile.json")
     files["docs/REVIEW-v0.16.0.ja.md"] = Path("docs/REVIEW-v0.16.0.ja.md")
     # Keep the release notes linked from the packaged README available offline.
+    files["licenses/p1s-pen-plotter-MIT.txt"] = Path("licenses/p1s-pen-plotter-MIT.txt")
     for file in Path("docs/releases").glob("*.md"):
         files[str(file).replace("\\", "/")] = file
     for file in Path("examples").glob("review-*.svg"):

@@ -1,6 +1,6 @@
 [package]
 name = "penplot-gcoder"
-version = "0.21.0"
+version = "0.22.0"
 edition = "2024"
 rust-version = "1.90"
 description = "Offline pen plotter workstation and G-code compiler"
@@ -25,6 +25,8 @@ default = ["desktop"]
 desktop = ["dep:eframe", "dep:rfd"]
 
 [dependencies]
+zip = { version = "=4.6.1", default-features = false, features = ["deflate-flate2"] }
+md5 = "=0.8.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tempfile = "3"

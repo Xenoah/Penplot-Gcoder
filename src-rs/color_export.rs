@@ -12,6 +12,7 @@ pub struct ColorJob {
     pub color: [u8; 3],
     pub filename: String,
     pub output: Output,
+    package: Option<Vec<u8>>,
 }
 pub fn color_jobs(
     routes: &[Stroke],
@@ -36,13 +37,26 @@ pub fn color_jobs(
         .enumerate()
         .map(|(i, (color, strokes))| {
             let output = generate_with_travel(&strokes, profile, smooth)?;
+            let package = if profile.machine_preset == Some(crate::MachinePreset::BambuP1s) {
+                Some(crate::p1s_package(&output, profile)?)
+            } else {
+                None
+            };
             Ok(ColorJob {
                 color,
-                filename: format!("P{:02}.GCODE", i + 1),
+                filename: pass_name(i, package.is_some()),
+                package,
                 output,
             })
         })
         .collect()
+}
+fn pass_name(index: usize, p1s: bool) -> String {
+    format!(
+        "P{:02}.{}",
+        index + 1,
+        if p1s { "gcode.3mf" } else { "GCODE" }
+    )
 }
 /// Reserve a new folder and remove our incomplete output on I/O error.
 /// All passes are generated and validated before any file is written.
@@ -56,14 +70,19 @@ pub fn save_color_jobs(path: &Path, jobs: &[ColorJob]) -> Result<(), String> {
         let mut guide = String::from(
             "Penplot-Gcoder | color passes\n\nAll files use the SAME paper coordinates and machine profile.\nKeep the paper fixed and preserve the same XY origin for every pass.\nVerify the generated paths and measured setup before running.\nRun ONE file to completion, then replace the pen while stopped and raised.\nUse the same tip offset and measured contact/clearance Z for every pen.\nDo not reset XY, move the paper, or change Fit/Scale between passes.\nNo automatic tool-change, pause or homing command is inserted.\nUncolored geometry uses black. RGB values describe the suggested pens.\n\nOrder / file / pen RGB\n",
         );
+        if jobs[0].package.is_some() {
+            guide = "Penplot-Gcoder | P1S sliced plates\nKeep the paper fixed. Start EACH file with the pen and holder removed. After bare-head homing, fit the next pen on the 10 mm gauge at the first pause. Remove gauge before resuming. Remove holder at the final pause. Use the same measured XY offset and contact heights for every pen.\nOrder / file / pen RGB\n".into();
+        }
         guide.push_str("PLOT: drawing moves lower the pen.\n");
         for (i, job) in jobs.iter().enumerate() {
-            if job.filename != format!("P{:02}.GCODE", i + 1) {
+            if job.filename != pass_name(i, job.package.is_some()) {
                 return Err("Invalid color pass filename".to_owned());
             }
             crate::save_file(
                 &path.join(&job.filename),
-                job.output.gcode.as_bytes(),
+                job.package
+                    .as_deref()
+                    .unwrap_or(job.output.gcode.as_bytes()),
                 false,
             )?;
             guide.push_str(&format!(
